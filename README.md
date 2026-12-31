@@ -1,9 +1,10 @@
 # Build Your Game 🎮
 
-**Turn a game idea into a playable browser game.** You write the idea and description, connect your own API key for
-each AI provider you use, and an orchestrator model splits the work across roles — story and design, code, physics
-review — then hands back a complete Three.js game you can play in the page and download as one HTML file. If the game
-throws errors when it runs, the orchestrator sends them back to the coder and repairs until it works.
+**Turn a game idea into a playable browser game.** You write the idea and description, paste your own API key for the
+AI company you use (one field per provider, nothing else to configure), and an orchestrator model splits the work
+across roles — story and design, code, physics review — then hands back a complete Three.js game you can play in the
+page, download as one HTML file, or publish straight to your own GitHub account. If the game throws errors when it
+runs, the orchestrator sends them back to the coder and repairs until it works.
 
 **It is a website.** Nothing to install: open the page, type an idea, press build.
 
@@ -12,6 +13,7 @@ Live app: **https://ahmedeidmansy.github.io/build-your-game/**
 - 100% static site. No backend, no database, no accounts.
 - Bring your own keys. Each key is stored in your browser (`localStorage`) and sent only to the company that owns the
   model — never to us, because there is no "us" server.
+- No model picking, no role setup: the app ranks the models your key can actually use and assigns the four roles itself.
 - Works with Google Gemini, OpenAI, Anthropic (Claude), DeepSeek, Groq, Mistral, xAI (Grok), and any
   OpenAI-compatible endpoint.
 - Mix providers in one build: the designer can be Gemini, the coder Claude, the reviewer DeepSeek.
@@ -52,11 +54,23 @@ idea + description
 
 Every stage is kept, so a run is reproducible and each project is stored in your browser and can be reopened.
 
-### Four roles, any provider
+### Four roles, assigned for you
 
-The four roles are separate dropdowns filled from the live model list of every provider you connected. Nothing is
-hardcoded: the app asks each provider for its own models, so a retired model id never breaks a build. Defaults are
-ranked by name for the role (bigger/better models first, small or embedding models filtered out).
+Nothing is hardcoded and nothing is asked. When a key is pasted, the app reads that provider's live model list, ranks
+it per role (bigger, more capable models first; small, embedding and media models filtered out), gives each role a
+different model when the pool allows it, and can mix providers inside one build. A retired model id can never break a
+build because the list always comes from the provider.
+
+### Publish to your own GitHub
+
+When a game is ready, paste a GitHub token with `public_repo` and press publish. The app creates a repository on
+*your* account, commits `index.html` and `README.md`, and turns on GitHub Pages, then gives you both links. The game,
+the repo and the site belong to you.
+
+Why a token rather than a one-click OAuth button: GitHub's OAuth and device-flow endpoints send no CORS headers, so a
+static page cannot exchange a code for a token — that needs a server holding a client secret. The token field keeps the
+project 100% static. If you want true one-click connect later, the smallest change is a free Cloudflare Worker that
+does only the code→token exchange; the rest of the app stays as it is.
 
 ### The generated game contract
 
@@ -109,6 +123,7 @@ If you fork it, update the two GitHub links in `index.html` (header and footer).
 | `js/i18n.js` | Arabic + English UI strings, language switch |
 | `js/providers.js` | One adapter per provider: model list + streaming chat (OpenAI-compatible, Anthropic, Gemini) |
 | `js/engine.js` | Role prompts, the orchestrator pipeline, the sandbox validator |
+| `js/github.js` | Publishes a finished game to the visitor's own GitHub account |
 | `js/app.js` | UI wiring, connections, projects in `localStorage`, download, fullscreen |
 | `demo/*` | The no-key demo: a real plan, design doc and game, plus a deliberately broken build that the repair step fixes |
 
@@ -151,9 +166,10 @@ MIT — see [LICENSE](LICENSE).
 
 ## بالعربي
 
-**Build Your Game** — موقع، مش برنامج. بتكتب فكرة لعبتك ووصفها، بتوصّل مفاتيح الـ API بتاعتك لكل شركة بتستخدمها
-(Google Gemini، OpenAI، Claude، DeepSeek، Groq…)، والمنسّق بيوزّع الشغل على أدوار: مصمم للقصة، مبرمج للكود، مراجع
-للفيزياء. النتيجة لعبة Three.js كاملة بتشتغل في المتصفح، تلعبها وتحمّلها كملف HTML واحد. لو اللعبة طلعت أخطاء وقت
+**Build Your Game** — موقع، مش برنامج. بتكتب فكرة لعبتك ووصفها، بتلزق مفتاح الـ API بتاعك (خانة واحدة لكل شركة،
+مفيش أي إعدادات تانية)، والموقع بيختار الموديلات ويوزّع الأدوار لوحده: مصمم للقصة، مبرمج للكود، مراجع للفيزياء.
+النتيجة لعبة Three.js كاملة بتشتغل في المتصفح، تلعبها، تحمّلها كملف HTML واحد، أو تنزّلها على حساب جيت هب بتاعك
+بضغطة (بتلزق توكن بـ public_repo والموقع يعمل الريبو واللينك). لو اللعبة طلعت أخطاء وقت
 التشغيل، الأخطاء بترجع للمبرمج والمنسّق بيصلّح لحد ما تشتغل.
 
 - الموقع ستاتيك بالكامل، مفيش سيرفر ومفيش قاعدة بيانات ومفيش تسجيل.
