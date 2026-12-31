@@ -182,3 +182,14 @@ details>*+*{margin-top:10px}
 
 .card-title.ok{color:var(--ok)}
 .card-title.bad{color:var(--bad)}
+
+/* provider connections */
+.providers{display:flex;flex-direction:column;gap:10px;max-height:360px;overflow:auto;padding-inline-end:2px}
+.prov{border:1px solid var(--line);border-radius:10px;padding:10px;background:#0a1120}
+.prov-head{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap}
+.prov-head b{font-size:13.5px}
+.prov .note{font-size:11px;color:var(--dim);background:#0d1729;border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.prov-status{font-size:12px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prov-status.ok{color:var(--ok)}
+.prov-status.bad{color:var(--bad)}
+.prov input[type=password],.prov input[type=text]{font-size:13px;padding:7px 10px}
