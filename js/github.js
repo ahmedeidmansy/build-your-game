@@ -74,7 +74,7 @@ export async function publishGame({ token, title, html, onStep = () => {} }) {
   try {
     repo = await gh(token, '/user/repos', {
       method: 'POST',
-      body: JSON.stringify({ name, description: desc, private: false, auto_init: true, has_issues: true, has_wiki: false })
+      body: JSON.stringify({ name, description: desc, private: false, auto_init: false, has_issues: true, has_wiki: false })
     });
   } catch (e) {
     if (e.status === 422) throw new Error('A repository named ' + name + ' already exists on your account.');
@@ -82,20 +82,24 @@ export async function publishGame({ token, title, html, onStep = () => {} }) {
   }
 
   onStep('game');
+  // No auto_init: the first file we write creates the default branch.
   const readme =
     '# ' + (title || name) + '\n\n' +
     'A browser game built with [Build Your Game](https://github.com/ahmedeidmansy/build-your-game).\n\n' +
     'Open `index.html` in a browser, or play the hosted copy on GitHub Pages.\n\n' +
     'Built on ' + new Date().toISOString().slice(0, 10) + '.\n';
   await putFile(token, owner, name, 'index.html', html, 'Add the game');
-  await putFile(token, owner, name, 'README.md', readme, 'Add README');
+  try { await putFile(token, owner, name, 'README.md', readme, 'Add README'); } catch { /* the game is what matters */ }
+
+  const info = await gh(token, `/repos/${owner}/${name}`);
+  const branch = info.default_branch || 'main';
 
   onStep('pages');
   let pagesEnabled = false;
   try {
     await gh(token, `/repos/${owner}/${name}/pages`, {
       method: 'POST',
-      body: JSON.stringify({ source: { branch: 'main', path: '/' } })
+      body: JSON.stringify({ source: { branch, path: '/' } })
     });
     pagesEnabled = true;
   } catch (e) {

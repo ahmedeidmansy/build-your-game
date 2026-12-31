@@ -258,7 +258,8 @@ function roleKeys() {
 }
 
 async function start(demoMode) {
-  const idea = el.idea.value.trim();
+  let idea = el.idea.value.trim();
+  if (!idea && demoMode) idea = getLang() === 'ar' ? 'لعبة تجريبية' : 'Demo game';
   if (!idea) { flash(el.runTitle, t('msg.needIdea')); el.idea.focus(); return; }
   if (!demoMode) {
     if (!connectedProviders().length) { flash(el.runTitle, t('msg.needProvider')); return; }
