@@ -79,6 +79,25 @@ static page cannot exchange a code for a token — that needs a server holding a
 project 100% static. If you want true one-click connect later, the smallest change is a free Cloudflare Worker that
 does only the code→token exchange; the rest of the app stays as it is.
 
+### Godot starters, shared kit and rounds
+
+- **`engine/godot/kit/kit.gd`** — the shared helper library every Godot game preloads: materials, procedural props
+  (box, sphere, cylinder, cone, gem, tank, ship, tree, rock, building, floor), sun/environment/camera helpers, HUD,
+  start/win/lose screens and the bundled Arabic font loaded at runtime so no import step is needed.
+- **`engine/godot/templates/`** — five complete, runnable Godot 4.3 projects: platformer, shooter, puzzle, racing and
+  strategy. Each one is a real project (`project.godot`, `export_presets.cfg`, `scenes/main.tscn`, `scripts/kit.gd`,
+  `scripts/main.gd`) that builds and runs on its own. The pipeline picks the closest one for the idea and hands it to
+  the model as the starting point, so the model rewrites something that already works.
+- The strategy starter carries the deeper mechanics: ore income, unit costs (tank / scout), fog of war that hides
+  enemies outside the vision radius of any friendly unit, enemy waves with escalating count and speed, and a base to
+  defend.
+- **Rounds with rollback**: every successful build is saved as a round (its full file set plus the release link). The
+  download panel lists the rounds; restoring one pushes that exact file set back to the repository and lets GitHub
+  rebuild, so a bad round is one click away from being undone.
+
+All five starters were checked locally with Godot 4.3 headless (`--import` then `--quit-after`, watching for
+`SCRIPT ERROR`), which is the same check the Actions workflow runs before exporting.
+
 ### The desktop pipeline
 
 1. The models write a **Godot 4.3 project** as text files: `project.godot`, `export_presets.cfg`, `scenes/main.tscn`,
