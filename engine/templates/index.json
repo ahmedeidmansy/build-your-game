@@ -1,0 +1,9 @@
+{
+  "templates": [
+    { "id": "platformer", "name": "منصات وقفز", "file": "platformer.html", "genres": ["platformer"], "hint": "حركة على أرضية ومنصات، قفز، جمع نجوم، مؤقت" },
+    { "id": "shooter", "name": "تصويب", "file": "shooter.html", "genres": ["shooter"], "hint": "اللاعب في الأسفل، أعداء بينزلوا، رصاص، نتيجة وقلوب" },
+    { "id": "puzzle", "name": "ألغاز", "file": "puzzle.html", "genres": ["puzzle"], "hint": "شبكة مربعات بتتقلب بالضغط، الهدف نور كل المربعات" },
+    { "id": "racing", "name": "سباق", "file": "racing.html", "genres": ["racing"], "hint": "مسار دائري، لفّات، وقت، عوائق على الطريق" },
+    { "id": "strategy", "name": "استراتيجية", "file": "strategy.html", "genres": ["strategy"], "hint": "وحدات بتتحرك بالضغط، دفاع عن قاعدة، أعداء بيزحفوا" }
+  ]
+}

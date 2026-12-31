@@ -93,24 +93,16 @@ export function validateGame(html, opts = {}) {
 // ---------------------------------------------------------------- prompts
 
 const CONTRACT = `TECHNICAL CONTRACT — follow every rule:
-1. ONE self-contained .html file. Nothing else. No build step, no framework except Three.js.
-2. In <head> include exactly this import map:
-<script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
-</script>
-3. All game code in ONE <script type="module">, importing with: import * as THREE from 'three';
-4. No external assets at all: no images, textures, GLTF models, audio files, fonts or fetches. Build every mesh from Three.js primitives and materials. Procedural sound with the WebAudio API is allowed if wanted.
-5. Physics written by hand: gravity, velocity, and simple sphere/AABB collision. Do NOT import a physics library.
-6. Renderer setup: const renderer = new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); handle the resize event; append the canvas to document.body. CSS: html,body{margin:0;height:100%;overflow:hidden;background:#05070d} canvas{display:block}.
-7. Game loop: requestAnimationFrame with delta seconds clamped: const dt = Math.min(clock.getDelta(), 0.05).
-8. Lighting: a directional light plus hemisphere/ambient light, so the scene is never black.
-9. Input: keyboard (WASD or arrows, Space, R to restart) AND touch: on-screen buttons or a joystick in an HTML overlay that drive the same input state, so it also works on a phone.
-10. HUD in plain HTML/CSS overlay: objective, score/health, timer if any. A start screen with the title and controls, a win screen and a lose screen, each with a Restart button that resets the game WITHOUT reloading the page.
-11. The game must be winnable and losable, and something must visibly happen within one second of dismissing the start screen.
-12. No alert(), no prompt(), no confirm(), no document.write(), no eval(), no localStorage/sessionStorage (they throw inside sandboxed frames).
-13. No deprecated Three.js APIs: no THREE.Geometry, no .setGeometry, no THREE.Face3. Use BufferGeometry classes (BoxGeometry, SphereGeometry, PlaneGeometry, CylinderGeometry, ConeGeometry, TorusGeometry, OctahedronGeometry...).
-14. No console.error during normal play.
-15. Keep the file under 700 lines and readable: constants at the top, short named functions, no dead code.`;
+1. ONE self-contained .html file. Keep the existing <head> and its import map exactly as it is (three + gamekit).
+2. All game code stays in the single <script type="module"> that already does: import * as GK from 'gamekit';
+3. Use gamekit for the renderer, the loop, input, camera, physics, effects, sound, HUD and overlays. Do NOT build your own renderer, clock or requestAnimationFrame loop, and do NOT import any other library.
+4. No external assets at all: no images, models, audio files or fonts. Build everything from GK.props, GK.textures, GK.sfx and GK.fx.
+5. In-game text (title, HUD, buttons) is in __LANG__.
+6. The game opens with a GK.overlay start screen, shows a GK.hud, and has reachable win and lose screens, each with a restart that does not reload the page.
+7. Keep the file under about 700 lines and readable: constants at the top, short named functions, no dead code.
+8. No alert(), prompt(), confirm(), document.write(), eval(), and no localStorage/sessionStorage (use GK.save).
+9. No deprecated Three.js APIs: no THREE.Geometry, no .setGeometry, no THREE.Face3.
+10. No console.error during normal play.`;
 
 function langName(l) { return l === 'en' ? 'English' : l === 'both' ? 'Arabic first with an English subtitle' : 'Arabic (Egyptian, clear Modern Standard where a label is formal)'; }
 
@@ -140,14 +132,30 @@ Every number must be concrete: movement speed in units/second, gravity, jump imp
   ];
 }
 
-export function messagesCode({ design, plan, idea, gameLang }) {
+export function messagesCode({ design, plan, idea, gameLang, apiDoc, template, templateName }) {
   return [
-    { role: 'system', content: `You are the senior Three.js game programmer in an AI game studio. You write complete, running, single-file browser games.
+    { role: 'system', content: `You are the senior game programmer in an AI game studio. You are given a WORKING game that already runs on the gamekit engine, and a design document. Your job is to turn that working game into the user's game, keeping it running.
 
-${CONTRACT}
+${CONTRACT.replace('__LANG__', langName(gameLang))}
 
-Output exactly ONE fenced code block starting with \`\`\`html and ending with \`\`\`, containing the complete file from <!doctype html> to </html>. Nothing before or after the fence. Do not truncate. All in-game text is in ${langName(gameLang)}.` },
-    { role: 'user', content: `Design document:\n${design}\n\nPlan:\n${typeof plan === 'string' ? plan : JSON.stringify(plan)}\n\nUser's idea: ${idea}\n\nWrite the complete game file now.` }
+ENGINE REFERENCE (this is the whole engine; use it, do not reinvent it):
+${apiDoc}
+
+Rules for this rewrite: keep the template's overall shape (start overlay, playing flag, update loop, win and lose screens, restart) and change the content to match the design. Add the entities, rules and visuals the design asks for. If the design needs something the engine does not have, build it from the engine pieces (props, physics, fx, sfx) rather than adding a library.
+
+Output exactly ONE fenced code block starting with \`\`\`html and ending with \`\`\`, containing the complete file from <!doctype html> to </html>. Nothing before or after the fence. Do not truncate.` },
+    { role: 'user', content: `Design document:\n${design}\n\nPlan:\n${typeof plan === 'string' ? plan : JSON.stringify(plan)}\n\nUser's idea: ${idea}\n\nThe working template (${templateName}) that you are rewriting:\n\n${template}\n\nReturn the complete rewritten game file now.` }
+  ];
+}
+
+export function messagesExtend({ code, design, idea }) {
+  return [
+    { role: 'system', content: `You are the senior game programmer. The game below already runs cleanly. Add ONE more layer of depth that the design and the user's idea ask for: an extra mechanic, an extra enemy or obstacle type, a progression step (waves, levels, upgrades), or a visual/audio polish pass. Keep everything that works working.
+
+${CONTRACT.replace('__LANG__', 'the language already used in the file')}
+
+Return the complete file in ONE fenced \`\`\`html block, nothing before or after.` },
+    { role: 'user', content: `Design document:\n${design}\n\nUser's idea: ${idea}\n\nCurrent working game:\n${code}\n\nReturn the complete improved file.` }
   ];
 }
 
@@ -173,9 +181,41 @@ export function messagesRepair({ code, problems, kind }) {
 
 ${CONTRACT}
 
-Rules for this repair: change only what is needed to fix the listed problems and anything that would still break the game; keep the design and the look. Output exactly ONE fenced code block starting with \`\`\`html and ending with \`\`\`, the complete file, nothing before or after. Do not truncate.` },
+Rules for this repair: change only what is needed to fix the listed problems and anything that would still break the game; keep the design, the look, and the gamekit imports exactly as they are. Output exactly ONE fenced code block starting with \`\`\`html and ending with \`\`\`, the complete file, nothing before or after. Do not truncate.` },
     { role: 'user', content: `${head}\n\nCurrent file:\n${code}\n\nReturn the complete corrected file.` }
   ];
+}
+
+// ---------------------------------------------------------------- engine kit + templates
+
+let kitCache = null;
+
+async function loadKit() {
+  if (kitCache) return kitCache;
+  const base = new URL('engine/', document.baseURI).href;
+  const [api, index] = await Promise.all([
+    fetch(base + 'API.md').then(r => (r.ok ? r.text() : '')).catch(() => ''),
+    fetch(base + 'templates/index.json').then(r => r.json()).catch(() => ({ templates: [] }))
+  ]);
+  kitCache = { api, templates: index.templates || [] };
+  return kitCache;
+}
+
+function pickTemplate(kit, genre, plan) {
+  const byGenre = {
+    platformer: 'platformer', action3d: 'platformer', shooter: 'shooter', topdown: 'shooter',
+    puzzle: 'puzzle', racing: 'racing', strategy: 'strategy'
+  };
+  let id = byGenre[genre] || null;
+  if (!id) {
+    const text = (JSON.stringify(plan || {}) + ' ' + String((plan && plan.genre) || '')).toLowerCase();
+    if (/strateg|rts|base|units|defen|استراتيج|قاعدة/.test(text)) id = 'strategy';
+    else if (/rac|lap|drive|car|سباق|عربية/.test(text)) id = 'racing';
+    else if (/puzzle|logic|match|لغز|ألغاز/.test(text)) id = 'puzzle';
+    else if (/shoot|shot|gun|bullet|دفاع|تصويب|صاروخ/.test(text)) id = 'shooter';
+    else id = 'platformer';
+  }
+  return kit.templates.find(t => t.id === id) || kit.templates[0] || { id: 'platformer', name: 'platformer', file: 'platformer.html' };
 }
 
 // ---------------------------------------------------------------- pipeline
@@ -240,7 +280,22 @@ export async function runPipeline(opts) {
 
   // 3. code -------------------------------------------------------------
   ev({ type: 'stage', id: 'code', status: 'run', detail: label('coder') });
-  const codeRes = await ask('coder', 'code', messagesCode({ design: state.design, plan, idea, gameLang }), 9000);
+  let apiDoc = '', templateSource = '', tpl = { id: 'platformer', name: 'platformer', file: 'platformer.html' };
+  if (!demo) {
+    try {
+      const kit = await loadKit();
+      tpl = pickTemplate(kit, genre, state.plan);
+      apiDoc = kit.api;
+      const res = await fetch(new URL('engine/templates/' + tpl.file, document.baseURI));
+      if (res.ok) templateSource = await res.text();
+      ev({ type: 'log', text: 'TEMPLATE: ' + tpl.id + ' (' + templateSource.length + ' chars)' });
+    } catch (e) {
+      ev({ type: 'log', text: 'template load failed: ' + e.message });
+    }
+  }
+  const codeRes = await ask('coder', 'code', messagesCode({
+    design: state.design, plan, idea, gameLang, apiDoc, template: templateSource, templateName: tpl.name
+  }), 12000);
   let code = '';
   try {
     code = extractHTML(codeRes.text);
@@ -303,6 +358,26 @@ export async function runPipeline(opts) {
     ev({ type: 'stage', id: 'review', status: 'done', detail: 'fixed ' + issues.length + ' issue(s)' });
   } else {
     ev({ type: 'stage', id: 'review', status: 'done', detail: review.verdict === 'ok' ? 'no blocking issues' : 'issues noted' });
+  }
+
+  // 6. one extra depth pass for bigger games (validated like everything else)
+  if (!demo && scope === 'medium' && validation.ok) {
+    ev({ type: 'stage', id: 'extend', status: 'run', detail: label('coder') });
+    try {
+      const ext = await ask('coder', 'extend', messagesExtend({ code, design: state.design, idea }), 9000);
+      const next = extractHTML(ext.text);
+      const check = await validateGame(next);
+      ev({ type: 'log', text: 'VALIDATE extend: ' + JSON.stringify(check) });
+      if (check.ok) {
+        code = next; state.code = code; validation = check; state.rounds++;
+        ev({ type: 'code', html: code });
+        ev({ type: 'stage', id: 'extend', status: 'done', detail: '+1 layer · ' + code.split('\n').length + ' lines' });
+      } else {
+        ev({ type: 'stage', id: 'extend', status: 'fail', detail: (check.errors[0] || 'did not run').slice(0, 120) });
+      }
+    } catch (e) {
+      ev({ type: 'stage', id: 'extend', status: 'fail', detail: String(e.message || e).slice(0, 120) });
+    }
   }
 
   const title = (state.plan && state.plan.title) || idea;

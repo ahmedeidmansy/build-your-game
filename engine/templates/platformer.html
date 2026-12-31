@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>قفزة النور</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;font-family:system-ui,Tahoma,sans-serif}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","gamekit":"https://ahmedeidmansy.github.io/build-your-game/engine/gamekit.js"}}
+</script>
+</head>
+<body>
+<script type="module">
+import * as GK from 'gamekit';
+
+const app = GK.start({ camera: { type: 'third', distance: 15, height: 8, lerp: 5 }, fov: 56 });
+GK.buildWorld(app.scene, { size: 22, grid: true });
+GK.touchControls({ jumpLabel: 'قفز' });
+const hud = GK.hud('');
+const ui = GK.overlay({
+  title: 'قفزة النور',
+  text: 'اجمع كل النجوم قبل ما الوقت يخلص.\nالأسهم أو WASD للحركة، وSpace للقفز.',
+  button: 'ابدأ',
+  onStart: () => { playing = true; app.resume(); }
+});
+
+const SIZE = 22, SPEED = 8, GRAVITY = -26, JUMP = 10;
+const player = GK.props.box(1, 1, 1, 0x4de1ff, { emissive: 0x0a4a63 });
+player.position.set(0, 0.5, 0);
+app.scene.add(player);
+app.follow(player);
+
+const platforms = [];
+const stars = [];
+let vy = 0, onGround = true, score = 0, timeLeft = 60, playing = false;
+
+function buildLevel() {
+  platforms.forEach(p => app.scene.remove(p.mesh));
+  stars.forEach(s => app.scene.remove(s.mesh));
+  platforms.length = 0; stars.length = 0;
+
+  const ground = GK.props.platform(SIZE * 2, SIZE * 2, 0.4);
+  ground.position.set(0, -0.2, 0);
+  app.scene.add(ground);
+  platforms.push({ mesh: ground, top: 0, w: SIZE * 2, d: SIZE * 2 });
+
+  for (let i = 0; i < 9; i++) {
+    const top = GK.math.pick([1.6, 3.2, 4.8]);
+    const w = GK.math.rand(3, 5), d = GK.math.rand(3, 5);
+    const mesh = GK.props.platform(w, d, 0.4, 0x2c3a52);
+    mesh.position.set(GK.math.rand(-16, 16), top, GK.math.rand(-16, 16));
+    app.scene.add(mesh);
+    platforms.push({ mesh, top: top + 0.2, w, d });
+  }
+  for (let i = 1; i < platforms.length; i++) {
+    const p = platforms[i];
+    const mesh = GK.props.crystal(0.42);
+    mesh.position.set(p.mesh.position.x, p.top + 0.9, p.mesh.position.z);
+    app.scene.add(mesh);
+    stars.push({ mesh, taken: false });
+  }
+  player.position.set(0, 0.5, 0);
+  vy = 0; onGround = true; score = 0; timeLeft = 60;
+}
+
+function restart() { buildLevel(); playing = true; app.resume(); }
+
+app.onUpdate(dt => {
+  if (!playing) return;
+  timeLeft -= dt;
+  const ax = GK.input.axis();
+  player.position.x = GK.clamp(player.position.x + ax.x * SPEED * dt, -SIZE, SIZE);
+  player.position.z = GK.clamp(player.position.z + ax.y * SPEED * dt, -SIZE, SIZE);
+  if (GK.input.pressed('jump') && onGround) { vy = JUMP; onGround = false; GK.sfx.jump(); }
+  vy += GRAVITY * dt;
+  player.position.y += vy * dt;
+
+  let support = -50;
+  for (const p of platforms) {
+    const inX = Math.abs(player.position.x - p.mesh.position.x) <= p.w / 2 + 0.45;
+    const inZ = Math.abs(player.position.z - p.mesh.position.z) <= p.d / 2 + 0.45;
+    if (inX && inZ && p.top <= player.position.y + 0.5 && p.top > support) support = p.top;
+  }
+  if (player.position.y - 0.5 <= support) { player.position.y = support + 0.5; vy = 0; onGround = true; }
+  else onGround = false;
+
+  for (const s of stars) {
+    if (s.taken) continue;
+    s.mesh.rotation.y += dt * 2;
+    if (player.position.distanceTo(s.mesh.position) < 1.25) {
+      s.taken = true; app.scene.remove(s.mesh); score++; GK.sfx.coin();
+      GK.fx.burst(app.scene, s.mesh.position, { color: 0xffd166, count: 12 });
+    }
+  }
+
+  hud.set('نجوم: <b>' + score + ' / ' + stars.length + '</b>\nالوقت: <b>' + Math.max(0, Math.ceil(timeLeft)) + '</b>');
+  if (score >= stars.length) { playing = false; GK.sfx.win(); ui.show('كسبت!', 'جمعت كل النجوم.', 'العب تاني', restart); }
+  else if (timeLeft <= 0) { playing = false; GK.sfx.lose(); ui.show('خسرت', 'الوقت خلص قبل ما تجمع النجوم.', 'جرّب تاني', restart); }
+});
+
+buildLevel();
+
+</script>
+</body>
+</html>

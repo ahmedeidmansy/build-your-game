@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>حلبة الصحراء</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;font-family:system-ui,Tahoma,sans-serif}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","gamekit":"https://ahmedeidmansy.github.io/build-your-game/engine/gamekit.js"}}
+</script>
+</head>
+<body>
+<script type="module">
+import * as GK from 'gamekit';
+
+const app = GK.start({ camera: { type: 'third', distance: 13, height: 7, lerp: 4 }, fov: 60 });
+GK.buildWorld(app.scene, { size: 30, grid: false, groundColor: 0x2a2116, sky: 0x120d08 });
+GK.touchControls({ jumpLabel: 'بنزين' });
+const hud = GK.hud('');
+const ui = GK.overlay({
+  title: 'حلبة الصحراء',
+  text: 'لفّ ٣ لفّات في أقل من ٦٠ ثانية.\nيمين وشمال للتوجيه، وفوق أو «بنزين» للسرعة.',
+  button: 'ابدأ',
+  onStart: () => { playing = true; app.resume(); }
+});
+
+const R = 22;
+const road = new GK.THREE.Mesh(
+  new GK.THREE.TorusGeometry(R, 3.2, 12, 90),
+  new GK.THREE.MeshStandardMaterial({ color: 0x3a3a42, roughness: 1 })
+);
+road.rotation.x = Math.PI / 2;
+road.position.y = 0.02;
+app.scene.add(road);
+
+const car = GK.props.box(1.6, 0.7, 2.8, 0xff5470, { emissive: 0x3a0b14 });
+car.position.set(0, 0.4, R);
+app.scene.add(car);
+app.follow(car);
+
+const rocks = [];
+for (let i = 0; i < 6; i++) {
+  const a = GK.math.rand(0, Math.PI * 2);
+  const rock = GK.props.rock(0.9);
+  rock.position.set(Math.sin(a) * (R + GK.math.rand(-1.5, 1.5)), 0.4, Math.cos(a) * (R + GK.math.rand(-1.5, 1.5)));
+  app.scene.add(rock);
+  rocks.push(rock);
+}
+
+let angle = 0, speed = 0, laps = 0, timeLeft = 60, playing = false, penalty = 0;
+
+function reset() {
+  angle = 0; speed = 0; laps = 0; timeLeft = 60; penalty = 0;
+  car.position.set(0, 0.4, R);
+}
+function restart() { reset(); playing = true; app.resume(); }
+
+app.onUpdate(dt => {
+  if (!playing) return;
+  timeLeft -= dt;
+  const ax = GK.input.axis();
+  const throttle = GK.input.held('jump') || ax.y < -0.3 ? 1 : 0;
+  speed = GK.damp(speed, throttle ? 16 : 6, 2.2, dt);
+  if (penalty > 0) penalty -= dt;
+
+  const steer = ax.x * 1.6;
+  angle += (speed / R) * dt * (1 + steer * 0.25);
+  const x = Math.sin(angle) * R, z = Math.cos(angle) * R;
+  car.position.set(x, 0.4, z);
+  car.rotation.y = angle + Math.PI;
+  car.rotation.z = -steer * 0.12;
+
+  const done = Math.floor(Math.abs(angle) / (Math.PI * 2));
+  if (done > laps) { laps = done; GK.sfx.beep(880, 0.08); }
+
+  for (const rock of rocks) {
+    if (car.position.distanceTo(rock.position) < 2) {
+      speed = 2; penalty = 1.2;
+      GK.fx.burst(app.scene, car.position, { color: 0xffc857, count: 10 });
+      GK.sfx.hit();
+      angle -= 0.12;
+    }
+  }
+
+  hud.set('اللفّات: <b>' + laps + ' / 3</b>\nالوقت: <b>' + Math.max(0, Math.ceil(timeLeft)) + '</b>\nالسرعة: <b>' + Math.round(speed * 6) + '</b> كم/س');
+  if (laps >= 3) { playing = false; GK.sfx.win(); ui.show('وصلت!', 'خلصت ٣ لفّات.', 'العب تاني', restart); }
+  else if (timeLeft <= 0) { playing = false; GK.sfx.lose(); ui.show('خسرت', 'الوقت خلص.', 'جرّب تاني', restart); }
+});
+
+</script>
+</body>
+</html>

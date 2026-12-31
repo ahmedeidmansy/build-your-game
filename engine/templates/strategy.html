@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>خط الدفاع</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;font-family:system-ui,Tahoma,sans-serif}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","gamekit":"https://ahmedeidmansy.github.io/build-your-game/engine/gamekit.js"}}
+</script>
+</head>
+<body>
+<script type="module">
+import * as GK from 'gamekit';
+
+const app = GK.start({ camera: { type: 'third', distance: 22, height: 20, lerp: 4 }, fov: 52 });
+GK.buildWorld(app.scene, { size: 24, grid: true, sky: 0x060a14 });
+const hud = GK.hud('');
+const ui = GK.overlay({
+  title: 'خط الدفاع',
+  text: 'دوس على دبابة عشان تختارها، وبعدين دوس على الأرض عشان تتحرك.\nالعدو جاي على القاعدة، دمّرهم كلهم.',
+  button: 'ابدأ',
+  onStart: () => { playing = true; app.resume(); }
+});
+
+const base = GK.props.box(4, 2.4, 4, 0x2f6b3a, { emissive: 0x0b2a12 });
+base.position.set(0, 1.2, 17);
+app.scene.add(base);
+app.follow(base);
+
+const allies = [];
+const enemies = [];
+let baseHp = 100, playing = false, selected = null, cool = 0;
+
+function makeUnit(team) {
+  const mesh = GK.props.tank(team === 'ally' ? 0x3f6b3a : 0x8a3a3a);
+  const x = team === 'ally' ? GK.math.rand(-8, 8) : GK.math.rand(-10, 10);
+  const z = team === 'ally' ? GK.math.rand(6, 12) : GK.math.rand(-16, -12);
+  mesh.position.set(x, 0, z);
+  app.scene.add(mesh);
+  return { mesh, team, hp: 100, cool: GK.math.rand(0, 1), target: null };
+}
+
+function reset() {
+  allies.forEach(u => app.scene.remove(u.mesh));
+  enemies.forEach(u => app.scene.remove(u.mesh));
+  allies.length = 0; enemies.length = 0;
+  baseHp = 100; selected = null;
+  for (let i = 0; i < 3; i++) allies.push(makeUnit('ally'));
+  for (let i = 0; i < 4; i++) enemies.push(makeUnit('enemy'));
+}
+function restart() { reset(); playing = true; app.resume(); }
+
+const ray = new GK.THREE.Raycaster();
+const pointer = new GK.THREE.Vector2();
+addEventListener('pointerdown', e => {
+  if (!playing) return;
+  pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(pointer, app.camera);
+  const hits = ray.intersectObjects([...allies.map(a => a.mesh), ...app.scene.children.filter(c => c.geometry && c.geometry.type === 'PlaneGeometry')], true);
+  if (!hits.length) return;
+  const hit = hits[0];
+  const ally = allies.find(a => hit.object === a.mesh || a.mesh.children.includes(hit.object));
+  if (ally) {
+    selected = ally;
+    allies.forEach(a => a.mesh.children.forEach(c => { if (c.material && c.material.emissive) c.material.emissive.setHex(0x000000); }));
+    ally.mesh.children.forEach(c => { if (c.material && c.material.emissive) c.material.emissive.setHex(0x1f4a2a); });
+    GK.sfx.beep(660, 0.06);
+    return;
+  }
+  if (selected) { selected.target = { x: hit.point.x, z: hit.point.z }; GK.sfx.beep(420, 0.05); }
+});
+
+function nearestEnemy(unit) {
+  let best = null, bestD = Infinity;
+  for (const e of enemies) {
+    const d = GK.math.dist2(unit.mesh.position, e.mesh.position);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  return { best, bestD };
+}
+
+app.onUpdate(dt => {
+  if (!playing) return;
+  cool -= dt;
+
+  for (const a of allies) {
+    const { best, bestD } = nearestEnemy(a);
+    if (a.target) {
+      const d = GK.math.dist2(a.mesh.position, a.target);
+      if (d > 0.6) {
+        const dir = { x: (a.target.x - a.mesh.position.x) / d, z: (a.target.z - a.mesh.position.z) / d };
+        a.mesh.position.x += dir.x * 5 * dt;
+        a.mesh.position.z += dir.z * 5 * dt;
+        a.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+      } else a.target = null;
+    }
+    if (best && bestD < 9 && cool <= 0) {
+      best.hp -= 34;
+      GK.fx.burst(app.scene, best.mesh.position, { color: 0xffc857, count: 8, life: 0.4 });
+      GK.sfx.hit();
+    }
+  }
+
+  for (const e of enemies) {
+    const d = GK.math.dist2(e.mesh.position, base.position);
+    if (d > 6) {
+      const dir = { x: (base.position.x - e.mesh.position.x) / d, z: (base.position.z - e.mesh.position.z) / d };
+      e.mesh.position.x += dir.x * 3 * dt;
+      e.mesh.position.z += dir.z * 3 * dt;
+      e.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    } else if (cool <= 0) {
+      baseHp -= 4;
+      GK.fx.shake(app.camera, 0.25);
+      GK.sfx.hit();
+    }
+  }
+  if (cool <= 0) cool = 0.5;
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    if (enemies[i].hp <= 0) {
+      GK.fx.burst(app.scene, enemies[i].mesh.position, { color: 0xff5470, count: 20 });
+      GK.sfx.explode();
+      app.scene.remove(enemies[i].mesh);
+      enemies.splice(i, 1);
+    }
+  }
+
+  hud.set('القاعدة: <b>' + Math.max(0, Math.round(baseHp)) + '</b>\nالأعداء: <b>' + enemies.length + '</b>\nدباباتك: <b>' + allies.length + '</b>');
+  if (!enemies.length) { playing = false; GK.sfx.win(); ui.show('صمدت!', 'دمّرت كل الأعداء.', 'العب تاني', restart); }
+  else if (baseHp <= 0) { playing = false; GK.sfx.lose(); ui.show('سقطت القاعدة', 'العدو وصل.', 'جرّب تاني', restart); }
+});
+reset();
+
+</script>
+</body>
+</html>

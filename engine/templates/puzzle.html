@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>شبكة النور</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;font-family:system-ui,Tahoma,sans-serif}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","gamekit":"https://ahmedeidmansy.github.io/build-your-game/engine/gamekit.js"}}
+</script>
+</head>
+<body>
+<script type="module">
+import * as GK from 'gamekit';
+
+const app = GK.start({ camera: { type: 'top', distance: 10, height: 14, spin: 0 }, fov: 50 });
+GK.buildWorld(app.scene, { size: 14, grid: true, sky: 0x060a12 });
+const hud = GK.hud('');
+const ui = GK.overlay({
+  title: 'شبكة النور',
+  text: 'كل ضغطة بتقلب المربع واللي حواليه.\nخلّي كل المربعات منوّرة.',
+  button: 'ابدأ',
+  onStart: () => { playing = true; }
+});
+
+const N = 4, GAP = 2.6;
+const cells = [];
+const litColor = 0x4de1ff, offColor = 0x1b2a40;
+let moves = 0, playing = false;
+
+for (let r = 0; r < N; r++) {
+  for (let c = 0; c < N; c++) {
+    const mesh = GK.props.box(2, 0.6, 2, offColor, { emissive: 0x000000 });
+    mesh.position.set((c - (N - 1) / 2) * GAP, 0.3, (r - (N - 1) / 2) * GAP);
+    mesh.userData.cell = { r, c };
+    app.scene.add(mesh);
+    cells.push({ mesh, r, c, on: false });
+  }
+}
+
+const find = (r, c) => cells.find(x => x.r === r && x.c === c);
+function setCell(cell, on) {
+  cell.on = on;
+  cell.mesh.material.color.setHex(on ? litColor : offColor);
+  cell.mesh.material.emissive.setHex(on ? 0x0a4a63 : 0x000000);
+}
+function toggle(r, c) {
+  const t = find(r, c);
+  if (t) setCell(t, !t.on);
+}
+function scramble() {
+  cells.forEach(c => setCell(c, false));
+  for (let i = 0; i < 5; i++) {
+    const r = GK.math.randInt(0, N - 1), c = GK.math.randInt(0, N - 1);
+    toggle(r, c);
+    toggle(r - 1, c); toggle(r + 1, c); toggle(r, c - 1); toggle(r, c + 1);
+  }
+  if (cells.every(x => x.on)) setCell(cells[0], false);
+  moves = 0;
+}
+
+function restart() { scramble(); playing = true; }
+
+const ray = new GK.THREE.Raycaster();
+const pointer = new GK.THREE.Vector2();
+addEventListener('pointerdown', e => {
+  if (!playing) return;
+  pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(pointer, app.camera);
+  const hit = ray.intersectObjects(cells.map(c => c.mesh), false)[0];
+  if (!hit) return;
+  const { r, c } = hit.object.userData.cell;
+  toggle(r, c); toggle(r - 1, c); toggle(r + 1, c); toggle(r, c - 1); toggle(r, c + 1);
+  moves++;
+  GK.sfx.beep(520 + moves * 20, 0.06);
+  if (cells.every(x => x.on)) {
+    playing = false;
+    GK.sfx.win();
+    ui.show('نوّرت الشبكة!', 'خلصتها في ' + moves + ' حركة.', 'العب تاني', restart);
+  }
+});
+
+app.onUpdate(() => {
+  hud.set('الحركات: <b>' + moves + '</b>\nالمربعات المنوّرة: <b>' + cells.filter(c => c.on).length + ' / ' + (N * N) + '</b>');
+});
+scramble();
+
+</script>
+</body>
+</html>

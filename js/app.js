@@ -21,7 +21,7 @@ const el = {
   langBtn: $('#langBtn')
 };
 
-const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'racing', 'platformer', 'puzzle'];
+const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'platformer', 'puzzle', 'racing', 'strategy'];
 const SCOPES = ['tiny', 'small', 'medium'];
 const LANGS = ['ar', 'en', 'both'];
 const MAX_REPAIRS = 2;

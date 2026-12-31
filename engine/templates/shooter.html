@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>حارس الساحل</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;font-family:system-ui,Tahoma,sans-serif}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","gamekit":"https://ahmedeidmansy.github.io/build-your-game/engine/gamekit.js"}}
+</script>
+</head>
+<body>
+<script type="module">
+import * as GK from 'gamekit';
+
+const app = GK.start({ camera: { type: 'third', distance: 18, height: 16, lerp: 3 }, fov: 58 });
+GK.buildWorld(app.scene, { size: 20, grid: true, sky: 0x050a14 });
+GK.touchControls({ jumpLabel: 'نار' });
+const hud = GK.hud('');
+const ui = GK.overlay({
+  title: 'حارس الساحل',
+  text: 'اضرب ١٥ هدف قبل ما يهجموا عليك.\nيمين وشمال للحركة، وSpace أو زرار «نار» للضرب.',
+  button: 'ابدأ',
+  onStart: () => { playing = true; app.resume(); }
+});
+
+const player = GK.props.ship(0x9fd8ff);
+player.position.set(0, 1.2, 12);
+app.scene.add(player);
+app.follow(player);
+
+const bullets = [];
+const enemies = [];
+let score = 0, lives = 3, playing = false, cool = 0, spawnIn = 1;
+
+function spawnEnemy() {
+  const mesh = GK.props.box(1.2, 1.2, 1.2, 0xff5470, { emissive: 0x4a0b16 });
+  mesh.position.set(GK.math.rand(-14, 14), 1.2, -18);
+  app.scene.add(mesh);
+  enemies.push({ mesh, speed: GK.math.rand(3.5, 6.5) });
+}
+
+function reset() {
+  bullets.forEach(b => app.scene.remove(b.mesh)); bullets.length = 0;
+  enemies.forEach(e => app.scene.remove(e.mesh)); enemies.length = 0;
+  score = 0; lives = 3; cool = 0; spawnIn = 1;
+  player.position.set(0, 1.2, 12);
+}
+function restart() { reset(); playing = true; app.resume(); }
+
+app.onUpdate(dt => {
+  if (!playing) return;
+  const ax = GK.input.axis();
+  player.position.x = GK.clamp(player.position.x + ax.x * 12 * dt, -17, 17);
+  player.position.z = GK.clamp(player.position.z + ax.y * 6 * dt, 6, 15);
+  player.rotation.z = -ax.x * 0.35;
+
+  cool -= dt;
+  if (GK.input.held('jump') && cool <= 0) {
+    cool = 0.18;
+    const mesh = GK.props.box(0.18, 0.18, 1.2, 0xffd166, { emissive: 0x6b4a00 });
+    mesh.position.copy(player.position);
+    app.scene.add(mesh);
+    bullets.push({ mesh });
+    GK.sfx.shoot();
+  }
+
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.mesh.position.z -= 34 * dt;
+    if (b.mesh.position.z < -22) { app.scene.remove(b.mesh); bullets.splice(i, 1); }
+  }
+
+  spawnIn -= dt;
+  if (spawnIn <= 0 && enemies.length < 7) { spawnIn = GK.math.rand(0.7, 1.5); spawnEnemy(); }
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    e.mesh.position.z += e.speed * dt;
+    e.mesh.rotation.x += dt;
+    e.mesh.rotation.y += dt * 0.7;
+    for (let j = bullets.length - 1; j >= 0; j--) {
+      if (e.mesh.position.distanceTo(bullets[j].mesh.position) < 1.3) {
+        GK.fx.burst(app.scene, e.mesh.position, { color: 0xff8fa3, count: 14 });
+        GK.sfx.hit();
+        app.scene.remove(e.mesh); app.scene.remove(bullets[j].mesh);
+        enemies.splice(i, 1); bullets.splice(j, 1); score++;
+        break;
+      }
+    }
+    if (e.mesh.position.z > 17) {
+      app.scene.remove(e.mesh); enemies.splice(i, 1);
+      lives--; GK.sfx.hit(); GK.fx.shake(app.camera, 0.4);
+    }
+  }
+
+  hud.set('النتيجة: <b>' + score + ' / 15</b>\nالقلوب: <b>' + lives + '</b>');
+  if (score >= 15) { playing = false; GK.sfx.win(); ui.show('كسبت!', 'دافعت عن الساحل.', 'العب تاني', restart); }
+  else if (lives <= 0) { playing = false; GK.sfx.lose(); ui.show('خسرت', 'العدو عدّى الخط.', 'جرّب تاني', restart); }
+});
+
+</script>
+</body>
+</html>
