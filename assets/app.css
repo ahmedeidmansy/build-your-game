@@ -85,8 +85,9 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc);box-shadow:0 0 0
 select option{background:#0a1120}
 
 .row{display:flex;gap:10px;align-items:center}
-.row.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-@media (max-width:640px){.row.three{grid-template-columns:1fr}}
+.row.three,.row.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:820px){.row.three,.row.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.row.three,.row.four{grid-template-columns:1fr}}
 .row.wrap{flex-wrap:wrap}
 .actions{margin-top:4px}
 

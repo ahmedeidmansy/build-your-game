@@ -3,6 +3,8 @@ import { initLang, toggleLang, t, getLang } from './i18n.js';
 import * as E from './engine.js';
 import { PROVIDERS, getProvider, listModels, rankForRole, roleRef, parseRef } from './providers.js';
 import { publishGame } from './github.js';
+import { messagesProject, parseProject, validateProject, publishProject, updateProject, waitForBuild } from './godot.js';
+import { chat as providerChat } from './providers.js';
 
 const $ = s => document.querySelector(s);
 const el = {
@@ -15,6 +17,8 @@ const el = {
   player: $('#player'), gameTitle: $('#gameTitle'), gameFrame: $('#gameFrame'),
   fsBtn: $('#fsBtn'), dlBtn: $('#dlBtn'), codeBtn: $('#codeBtn'), playHint: $('#playHint'),
   publish: $('#publish'), ghToken: $('#ghToken'), ghPublish: $('#ghPublish'), ghStatus: $('#ghStatus'),
+  output: $('#output'), download: $('#download'), dlGame: $('#dlGame'), dlRepo: $('#dlRepo'), dlStatus: $('#dlStatus'),
+  nextIdea: $('#nextIdea'), nextRound: $('#nextRound'),
   projectList: $('#projectList'), newBtn: $('#newBtn'),
   helpBtn: $('#helpBtn'), help: $('#help'), helpClose: $('#helpClose'),
   codeModal: $('#codeModal'), codeClose: $('#codeClose'), codeView: $('#codeView'),
@@ -24,6 +28,7 @@ const el = {
 const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'platformer', 'puzzle', 'racing', 'strategy'];
 const SCOPES = ['tiny', 'small', 'medium'];
 const LANGS = ['ar', 'en', 'both'];
+const OUTPUTS = ['windows', 'web'];
 const MAX_REPAIRS = 2;
 
 let conns = {};        // providerId -> { key, models, status, msg }
@@ -39,6 +44,9 @@ fillSelect(el.genre, GENRES, 'genre.');
 fillSelect(el.scope, SCOPES, 'scope.');
 fillSelect(el.gameLang, LANGS, 'lang.');
 el.gameLang.value = 'ar';
+fillSelect(el.output, OUTPUTS, 'output.');
+el.output.value = localStorage.getItem('aigs.output') || 'windows';
+el.output.addEventListener('change', () => localStorage.setItem('aigs.output', el.output.value));
 
 loadConnections();
 renderProviders();
@@ -67,6 +75,9 @@ el.langBtn.addEventListener('click', () => {
   fillSelect(el.scope, SCOPES, 'scope.');
   fillSelect(el.gameLang, LANGS, 'lang.');
   el.genre.value = g; el.scope.value = s; el.gameLang.value = l;
+  const o = el.output.value;
+  fillSelect(el.output, OUTPUTS, 'output.');
+  el.output.value = o;
   renderProviders();
   renderProjects();
   applyLangExtras();
@@ -258,6 +269,7 @@ function roleKeys() {
 }
 
 async function start(demoMode) {
+  if (!demoMode && el.output.value === 'windows') return startDesktop();
   let idea = el.idea.value.trim();
   if (!idea && demoMode) idea = getLang() === 'ar' ? 'لعبة تجريبية' : 'Demo game';
   if (!idea) { flash(el.runTitle, t('msg.needIdea')); el.idea.focus(); return; }
@@ -527,4 +539,196 @@ el.newBtn.addEventListener('click', () => {
   current = null;
   renderProjects();
   el.idea.focus();
+});
+
+// ------------------------------------------------------------------ desktop pipeline (Godot -> GitHub Actions -> Windows build)
+
+let lastProject = null;
+
+function labelFor(role) {
+  const ref = parseRef(roles[role]);
+  const p = getProvider(ref.providerId);
+  return p ? p.name + ' · ' + ref.model : 'not connected';
+}
+
+async function askRole(role, messages, maxTokens, label) {
+  const ref = parseRef(roles[role]);
+  const p = getProvider(ref.providerId);
+  if (!p) throw new Error('No provider for ' + role);
+  handleEvent({ type: 'progress', label, chars: 0 });
+  return providerChat(p, {
+    key: conns[ref.providerId].key,
+    model: ref.model,
+    messages,
+    maxTokens,
+    signal: abortCtl.signal,
+    onProgress: chars => handleEvent({ type: 'progress', label, chars })
+  });
+}
+
+async function loadGodotRef() {
+  const base = new URL('engine/godot/', document.baseURI).href;
+  const [proj, gd] = await Promise.all([
+    fetch(base + 'project.godot').then(r => r.text()).catch(() => ''),
+    fetch(base + 'scripts/main.gd').then(r => r.text()).catch(() => '')
+  ]);
+  return 'project.godot:\n' + proj + '\n\nscripts/main.gd (starter, structure only):\n' + gd;
+}
+
+async function loadWorkflow() {
+  const res = await fetch(new URL('engine/godot/workflow-export.yml', document.baseURI));
+  if (!res.ok) throw new Error('Export workflow missing');
+  return res.text();
+}
+
+async function buildProject({ idea, details, genre, gameLang, plan, design, ref, fix, base }) {
+  const ask = fix && fix.length ? idea + '\n\nFix these problems before anything else: ' + fix.join(' | ') : idea;
+  const messages = messagesProject({ idea: ask, details, genre, gameLang, plan, design, apiDoc: ref, base });
+  const res = await askRole('coder', messages, 12000, 'project');
+  return parseProject(res.text);
+}
+
+async function startDesktop(baseProject = null) {
+  const changeText = baseProject ? (el.nextIdea.value.trim() || '') : el.idea.value.trim();
+  const idea = baseProject ? (changeText || 'make it better') : el.idea.value.trim();
+  if (!idea) { flash(el.runTitle, t('msg.needIdea')); el.idea.focus(); return; }
+  if (!connectedProviders().length) { flash(el.runTitle, t('msg.needProvider')); return; }
+  const missing = E.ROLES.filter(r => {
+    const ref = parseRef(roles[r]);
+    return !ref.providerId || !ref.model || !conns[ref.providerId] || !conns[ref.providerId].key;
+  });
+  if (missing.length) { flash(el.runTitle, t('prov.wait')); return; }
+
+  resetRunUI();
+  el.run.hidden = false;
+  el.player.hidden = true;
+  el.download.hidden = true;
+  el.dlGame.hidden = true;
+  el.dlRepo.hidden = true;
+  el.dlStatus.textContent = '';
+  el.runBtn.disabled = true;
+  el.demoBtn.disabled = true;
+  el.stopBtn.hidden = false;
+  el.runTitle.textContent = t('run.title');
+  el.runTitle.className = 'card-title';
+
+  abortCtl = new AbortController();
+  const started = Date.now();
+  timerInt = setInterval(() => { el.runTimer.textContent = Math.round((Date.now() - started) / 1000) + ' ' + t('run.seconds'); }, 500);
+
+  const token = el.ghToken.value.trim();
+  const details = baseProject ? '' : el.details.value.trim();
+  const genre = el.genre.value;
+  const gameLang = el.gameLang.value;
+
+  try {
+    if (!token) throw new Error(t('pub.needToken'));
+
+    let plan = { title: baseProject ? baseProject.title : idea };
+    let design = '';
+    let ref = '';
+
+    if (!baseProject) {
+      addStep('plan', 'run', labelFor('planner'));
+      const planRes = await askRole('planner', E.messagesPlan({ idea, details, genre, scope: el.scope.value, gameLang }), 2200, 'plan');
+      try { plan = E.extractJSON(planRes.text); } catch { plan = { title: idea }; }
+      addStep('plan', 'done', plan.title || idea);
+      appendLog('PLAN\n' + JSON.stringify(plan, null, 2).slice(0, 3000));
+
+      addStep('design', 'run', labelFor('designer'));
+      const designRes = await askRole('designer', E.messagesDesign({ plan, idea, gameLang }), 2600, 'design');
+      design = designRes.text.trim();
+      addStep('design', 'done', design.length + ' chars');
+    }
+
+    addStep('project', 'run', labelFor('coder'));
+    ref = await loadGodotRef();
+    let project = await buildProject({
+      idea, details, genre, gameLang, plan, design, ref,
+      base: baseProject ? baseProject.files : null
+    });
+    addStep('project', 'done', (project.files['scripts/main.gd'] || '').split('\n').length + ' lines of GDScript');
+
+    addStep('check', 'run', '');
+    let check = validateProject(project.files);
+    for (let round = 0; round < 2 && !check.ok; round++) {
+      addStep('check', 'fail', check.errors[0].slice(0, 130));
+      addStep('repair', 'run', 'round ' + (round + 1));
+      project = await buildProject({ idea, details, genre, gameLang, plan, design, ref, fix: check.errors, base: project.files });
+      check = validateProject(project.files);
+      addStep('repair', 'done', check.ok ? 'fixed' : 'still failing');
+    }
+    if (!check.ok) throw new Error(check.errors.join(' · '));
+    addStep('check', 'done', 'ok');
+
+    const workflow = await loadWorkflow();
+    let owner, repo, repoUrl;
+
+    if (baseProject) {
+      addStep('publish', 'run', '');
+      owner = baseProject.owner;
+      repo = baseProject.repo;
+      repoUrl = baseProject.repoUrl;
+      await updateProject({ token, owner, repo, files: project.files, message: 'Round: ' + idea.slice(0, 60) });
+      addStep('publish', 'done', 'pushed');
+    } else {
+      addStep('publish', 'run', '');
+      const pub = await publishProject({ token, title: project.title, files: project.files, workflow, onStep: () => {} });
+      owner = pub.owner; repo = pub.repo; repoUrl = pub.repoUrl;
+      addStep('publish', 'done', repoUrl);
+    }
+    el.dlRepo.href = repoUrl;
+    el.dlRepo.hidden = false;
+
+    addStep('build', 'run', t('msg.building'));
+    let build = await waitForBuild({
+      token, owner, repo,
+      onStep: (kind, status) => addStep('build', 'run', status || '')
+    });
+
+    if (!build.ok && !build.pending) {
+      addStep('build', 'fail', (build.detail || 'failed').slice(0, 150));
+      addStep('repair', 'run', 'build fix');
+      const fixed = await buildProject({ idea, details, genre, gameLang, plan, design, ref, fix: [build.detail || 'the build failed'], base: project.files });
+      const check2 = validateProject(fixed.files);
+      if (check2.ok) {
+        await updateProject({ token, owner, repo, files: fixed.files, message: 'Fix the build' });
+        project = fixed;
+        addStep('repair', 'done', 'pushed a fix');
+        build = await waitForBuild({ token, owner, repo, onStep: (kind, status) => addStep('build', 'run', status || '') });
+      } else {
+        addStep('repair', 'fail', check2.errors[0].slice(0, 120));
+      }
+    }
+
+    if (!build.ok) throw new Error(build.detail || (build.pending ? 'still building' : 'the build failed'));
+
+    addStep('build', 'done', build.assetName || 'release ready');
+    addStep('ready', 'done', '');
+    lastProject = { owner, repo, repoUrl, files: project.files, title: project.title };
+    el.dlGame.href = build.downloadUrl;
+    el.dlGame.hidden = false;
+    el.dlStatus.textContent = t('msg.readyDl') + ' · ' + (build.sizeMB || '?') + ' MB';
+    el.download.hidden = false;
+    el.player.hidden = true;
+    el.runTitle.textContent = t('msg.readyDl');
+    el.runTitle.className = 'card-title ok';
+    saveProject({
+      id: current.id, title: project.title, idea, details,
+      code: '', design, plan, ts: Date.now(), repo: repoUrl
+    });
+  } catch (e) {
+    const aborted = e && (e.name === 'AbortError' || /aborted/i.test(e.message || ''));
+    el.runTitle.textContent = aborted ? t('msg.aborted') : t('msg.failed') + ' — ' + (e.message || e);
+    el.runTitle.className = 'card-title bad';
+    appendLog('\n[ERROR] ' + (e.message || e));
+    addStep('failed', 'fail', (e.message || String(e)).slice(0, 220));
+  } finally {
+    finishRun();
+  }
+}
+
+el.nextRound.addEventListener('click', () => {
+  if (!lastProject) { el.dlStatus.textContent = t('msg.needIdea'); return; }
+  startDesktop(lastProject);
 });

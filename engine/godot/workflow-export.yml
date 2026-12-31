@@ -1,0 +1,46 @@
+name: Build Windows game
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get Godot 4.3 and its export templates
+        run: |
+          set -e
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          mv Godot_v4.3-stable_linux.x86_64 godot
+          chmod +x godot
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d "$RUNNER_TEMP/tpl"
+          mv "$RUNNER_TEMP/tpl/templates" "$HOME/.local/share/godot/export_templates/4.3.stable"
+
+      - name: Import the project
+        run: ./godot --headless --path . --import || true
+
+      - name: Export the Windows build
+        run: |
+          set -e
+          mkdir -p exports
+          ./godot --headless --path . --export-release "Windows Desktop" "exports/Game.exe"
+          ls -lh exports
+          cd exports && zip -q -r ../Game-Windows.zip . && cd ..
+
+      - name: Publish it as a release you can download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "Windows build ${{ github.run_number }}"
+          body: "Built automatically from this repository by Build Your Game."
+          files: Game-Windows.zip

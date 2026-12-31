@@ -48,7 +48,7 @@
         <textarea id="details" rows="4" maxlength="4000" data-i18n-placeholder="form.detailsPh" placeholder="اكتب كل اللي في دماغك: اللاعب بيعمل إيه، الأعداء، طريقة الفوز والخسارة، الإحساس العام، ألوان، أي حاجة."></textarea>
       </label>
 
-      <div class="row three">
+      <div class="row four">
         <label class="field">
           <span data-i18n="form.genre">نوع اللعبة</span>
           <select id="genre"></select>
@@ -60,6 +60,10 @@
         <label class="field">
           <span data-i18n="form.gameLang">لغة نص اللعبة</span>
           <select id="gameLang"></select>
+        </label>
+        <label class="field">
+          <span data-i18n="form.output">الناتج</span>
+          <select id="output"></select>
         </label>
       </div>
 
@@ -106,6 +110,10 @@
           <a class="small link" href="https://github.com/settings/tokens/new?scopes=public_repo&description=Build%20Your%20Game" target="_blank" rel="noopener" data-i18n="pub.token">اعمل توكن</a>
         </div>
         <p class="hint" id="ghStatus"></p>
+      </div>
+      <div id="download" class="publish" hidden>
+        <div class="row wrap"><a id="dlGame" class="primary small" href="#" target="_blank" rel="noopener" hidden data-i18n="dl.button">حمّل اللعبة للويندوز</a><a id="dlRepo" class="ghost small" href="#" target="_blank" rel="noopener" hidden>GitHub</a><span id="dlStatus" class="hint"></span></div>
+        <div class="row wrap"><input id="nextIdea" type="text" data-i18n-placeholder="dl.nextPh" placeholder="عايز تضيف إيه في الجولة الجاية؟"><button id="nextRound" class="primary small" type="button" data-i18n="dl.next">كمّل بناء</button></div>
       </div>
       <p class="hint" id="playHint"></p>
     </div>
