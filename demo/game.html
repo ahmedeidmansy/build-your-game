@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>كريستال رَنر</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#eaf3ff;
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;-webkit-user-select:none;user-select:none}
+  canvas{display:block}
+  #hud{position:fixed;inset-inline-start:14px;top:12px;font-size:14px;line-height:1.7;
+    text-shadow:0 2px 6px #000;pointer-events:none}
+  #hud b{color:#4de1ff}
+  #hud .hp{color:#ff8fa3}
+  #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;text-align:center;padding:24px;background:radial-gradient(circle at 50% 40%,rgba(12,22,40,.82),rgba(3,6,12,.96))}
+  #overlay.hidden{display:none}
+  #overlay h1{margin:0;font-size:clamp(24px,6vw,44px);letter-spacing:-.02em}
+  #overlay p{margin:0;max-width:520px;color:#a9bcd8;line-height:1.8}
+  #overlay button{margin-top:8px;border:0;border-radius:12px;padding:14px 34px;font:inherit;font-weight:700;
+    font-size:16px;cursor:pointer;color:#04121a;background:linear-gradient(135deg,#4de1ff,#7c5cff)}
+  #overlay button:active{transform:translateY(1px)}
+  #pad{position:fixed;inset-inline-start:16px;bottom:16px;display:grid;gap:8px;
+    grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,58px);opacity:.9}
+  #pad button{border:1px solid rgba(120,190,255,.35);background:rgba(10,22,40,.72);color:#dff1ff;
+    border-radius:14px;font-size:20px;font-weight:700;touch-action:none;cursor:pointer}
+  #pad button:active{background:rgba(77,225,255,.35)}
+  #pad .up{grid-area:1/2}
+  #pad .left{grid-area:2/1}
+  #pad .down{grid-area:2/2}
+  #pad .right{grid-area:2/3}
+  #pad .jump{grid-area:1/3;font-size:13px}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<div id="hud"></div>
+<div id="pad">
+  <button class="up" data-k="fwd">▲</button>
+  <button class="left" data-k="left">◀</button>
+  <button class="down" data-k="back">▼</button>
+  <button class="right" data-k="right">▶</button>
+  <button class="jump" data-k="jump">قفز</button>
+</div>
+<div id="overlay">
+  <h1>كريستال رَنر</h1>
+  <p>اجمع ٨ كريستالات في أقل من ٤٥ ثانية. اتجنّب المكعبات الحمراء، ولو الصحة خلصت أو الوقت خلص تخسر.</p>
+  <p style="font-size:13px;opacity:.8">تحكم: WASD أو الأسهم · Space قفز · R إعادة</p>
+  <button id="btn">ابدأ</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------- constants
+const ARENA = 20;          // half-size of the play area
+const SPEED = 8;           // units per second
+const GRAVITY = -26;
+const JUMP_V = 9;
+const TIME_LIMIT = 45;
+const CRYSTAL_COUNT = 8;
+const HAZARD_COUNT = 4;
+const HAZARD_DAMAGE = 25;
+const MAX_HP = 100;
+
+// ---------------------------------------------------------------- scene
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070b16);
+scene.fog = new THREE.Fog(0x070b16, 30, 70);
+
+const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 300);
+camera.position.set(0, 11, 15);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x9fd8ff, 0x223044, 1.15));
+const sun = new THREE.DirectionalLight(0xffffff, 1.35);
+sun.position.set(14, 22, 10);
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(ARENA * 2 + 6, ARENA * 2 + 6),
+  new THREE.MeshStandardMaterial({ color: 0x111b2e, roughness: 1, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const grid = new THREE.GridHelper(ARENA * 2, 20, 0x1e3f63, 0x142a44);
+grid.position.y = 0.02;
+scene.add(grid);
+
+// walls so the arena reads as a place
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x17263d, roughness: 1 });
+const wallGeo = new THREE.BoxGeometry(ARENA * 2 + 2, 1.6, 0.8);
+[[0, -ARENA - 1, 0], [0, ARENA + 1, 0]].forEach(([x, z]) => {
+  const w = new THREE.Mesh(wallGeo, wallMat); w.position.set(x, 0.8, z); scene.add(w);
+});
+[[-ARENA - 1, 0], [ARENA + 1, 0]].forEach(([x, z]) => {
+  const w = new THREE.Mesh(wallGeo, wallMat); w.position.set(x, 0.8, z); w.rotation.y = Math.PI / 2; scene.add(w);
+});
+
+// ---------------------------------------------------------------- player
+const player = new THREE.Mesh(
+  new THREE.BoxGeometry(1.1, 1.1, 1.1),
+  new THREE.MeshStandardMaterial({ color: 0x4de1ff, emissive: 0x0a4a63, metalness: 0.35, roughness: 0.4 })
+);
+player.position.set(0, 0.56, 0);
+scene.add(player);
+
+// ---------------------------------------------------------------- crystals
+const crystals = [];
+const crystalGeo = new THREE.OctahedronGeometry(0.5, 0);
+const crystalMat = new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0x6b4a00, metalness: 0.7, roughness: 0.25 });
+for (let i = 0; i < CRYSTAL_COUNT; i++) {
+  const c = new THREE.Mesh(crystalGeo, crystalMat);
+  c.position.set(rand(-ARENA + 3, ARENA - 3), 0.9, rand(-ARENA + 3, ARENA - 3));
+  scene.add(c);
+  crystals.push(c);
+}
+
+// ---------------------------------------------------------------- hazards
+const hazards = [];
+const hazardGeo = new THREE.BoxGeometry(1.4, 1.4, 1.4);
+const hazardMat = new THREE.MeshStandardMaterial({ color: 0xff5470, emissive: 0x4a0b16, roughness: 0.5 });
+for (let i = 0; i < HAZARD_COUNT; i++) {
+  const m = new THREE.Mesh(hazardGeo, hazardMat);
+  m.position.set(rand(-ARENA + 4, ARENA - 4), 0.75, rand(-ARENA + 4, ARENA - 4));
+  scene.add(m);
+  hazards.push({ mesh: m, dir: new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1)).normalize(), speed: rand(3.5, 6) });
+}
+
+// ---------------------------------------------------------------- state
+const state = { phase: 'ready', score: 0, hp: MAX_HP, time: TIME_LIMIT, invuln: 0, vy: 0, onGround: true };
+const keys = { fwd: false, back: false, left: false, right: false, jump: false };
+const clock = new THREE.Clock();
+const hud = document.getElementById('hud');
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('btn');
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+
+function reset() {
+  state.score = 0; state.hp = MAX_HP; state.time = TIME_LIMIT; state.invuln = 0; state.vy = 0; state.onGround = true;
+  player.position.set(0, 0.56, 0);
+  player.material.color.set(0x4de1ff);
+  crystals.forEach(c => {
+    c.visible = true;
+    c.position.set(rand(-ARENA + 3, ARENA - 3), 0.9, rand(-ARENA + 3, ARENA - 3));
+  });
+  hazards.forEach(h => {
+    h.mesh.position.set(rand(-ARENA + 4, ARENA - 4), 0.75, rand(-ARENA + 4, ARENA - 4));
+    h.dir.set(rand(-1, 1), 0, rand(-1, 1)).normalize();
+  });
+  updateHud();
+}
+
+function updateHud() {
+  hud.innerHTML =
+    'كريستالات: <b>' + state.score + ' / ' + CRYSTAL_COUNT + '</b><br>' +
+    'الوقت: <b>' + Math.max(0, Math.ceil(state.time)) + '</b> ث<br>' +
+    'الصحة: <span class="hp">' + Math.max(0, state.hp) + '</span>';
+}
+
+function showOverlay(title, text, buttonLabel) {
+  overlay.querySelector('h1').textContent = title;
+  overlay.querySelectorAll('p')[0].textContent = text;
+  overlay.querySelectorAll('p')[1].style.display = 'none';
+  startBtn.textContent = buttonLabel;
+  overlay.classList.remove('hidden');
+}
+
+function win() { state.phase = 'won'; showOverlay('كسبت! 🎉', 'جمعت كل الكريستالات في ' + Math.ceil(TIME_LIMIT - state.time) + ' ثانية.', 'العب تاني'); }
+function lose(why) { state.phase = 'lost'; showOverlay('خسرت', why, 'جرّب تاني'); }
+
+startBtn.addEventListener('click', () => {
+  if (state.phase === 'won' || state.phase === 'lost') reset();
+  state.phase = 'play';
+  overlay.classList.add('hidden');
+  clock.getDelta();
+});
+
+// ---------------------------------------------------------------- input
+const KEYMAP = {
+  ArrowUp: 'fwd', KeyW: 'fwd', ArrowDown: 'back', KeyS: 'back',
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'jump'
+};
+addEventListener('keydown', e => {
+  if (e.code === 'KeyR') { reset(); if (state.phase !== 'play') { state.phase = 'play'; overlay.classList.add('hidden'); } return; }
+  const k = KEYMAP[e.code];
+  if (k) { keys[k] = true; e.preventDefault(); }
+});
+addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
+
+document.querySelectorAll('#pad button').forEach(b => {
+  const k = b.dataset.k;
+  const on = e => { e.preventDefault(); keys[k] = true; };
+  const off = e => { e.preventDefault(); keys[k] = false; };
+  b.addEventListener('pointerdown', on);
+  b.addEventListener('pointerup', off);
+  b.addEventListener('pointerleave', off);
+  b.addEventListener('pointercancel', off);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------------------------------------------------------------- loop
+function update(dt) {
+  if (state.phase !== 'play') return;
+
+  state.time -= dt;
+  if (state.time <= 0) { state.time = 0; updateHud(); return lose('الوقت خلص قبل ما تجمع الكريستالات.'); }
+  if (state.invuln > 0) state.invuln -= dt;
+
+  // movement
+  let mx = 0, mz = 0;
+  if (keys.fwd) mz -= 1;
+  if (keys.back) mz += 1;
+  if (keys.left) mx -= 1;
+  if (keys.right) mx += 1;
+  const len = Math.hypot(mx, mz) || 1;
+  player.position.x += (mx / len) * SPEED * dt;
+  player.position.z += (mz / len) * SPEED * dt;
+  player.position.x = Math.max(-ARENA, Math.min(ARENA, player.position.x));
+  player.position.z = Math.max(-ARENA, Math.min(ARENA, player.position.z));
+
+  // jump + gravity
+  if (keys.jump && state.onGround) { state.vy = JUMP_V; state.onGround = false; }
+  state.vy += GRAVITY * dt;
+  player.position.y += state.vy * dt;
+  if (player.position.y <= 0.56) { player.position.y = 0.56; state.vy = 0; state.onGround = true; }
+  player.rotation.y += dt * 1.4;
+
+  // crystals
+  const t = performance.now() * 0.001;
+  for (const c of crystals) {
+    if (!c.visible) continue;
+    c.rotation.y = t * 2;
+    c.position.y = 0.9 + Math.sin(t * 2 + c.position.x) * 0.12;
+    if (player.position.distanceTo(c.position) < 1.25) {
+      c.visible = false;
+      state.score++;
+      updateHud();
+      if (state.score >= CRYSTAL_COUNT) return win();
+    }
+  }
+
+  // hazards
+  for (const h of hazards) {
+    h.mesh.position.addScaledVector(h.dir, h.speed * dt);
+    h.mesh.position.y = 0.75 + Math.sin(t * 3 + h.mesh.position.x) * 0.08;
+    h.mesh.rotation.y += dt * 1.2;
+    if (Math.abs(h.mesh.position.x) > ARENA - 1) { h.dir.x *= -1; h.mesh.position.x = Math.sign(h.mesh.position.x) * (ARENA - 1); }
+    if (Math.abs(h.mesh.position.z) > ARENA - 1) { h.dir.z *= -1; h.mesh.position.z = Math.sign(h.mesh.position.z) * (ARENA - 1); }
+    if (state.invuln <= 0 && player.position.distanceTo(h.mesh.position) < 1.35) {
+      state.hp -= HAZARD_DAMAGE;
+      state.invuln = 1.2;
+      updateHud();
+      player.position.y = 1.2;
+      state.vy = 5;
+      state.onGround = false;
+      if (state.hp <= 0) return lose('المكعبات الحمراء خلصت صحتك.');
+    }
+  }
+
+  // camera follow (fixed offset, smoothed)
+  const target = new THREE.Vector3(player.position.x, 11, player.position.z + 15);
+  camera.position.lerp(target, Math.min(1, dt * 4));
+  camera.lookAt(player.position.x, 0.8, player.position.z);
+
+  // blink while invulnerable
+  player.material.emissive.setHex(state.invuln > 0 && Math.floor(t * 8) % 2 ? 0x552233 : 0x0a4a63);
+
+  updateHud();
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  update(dt);
+  renderer.render(scene, camera);
+}
+
+reset();
+frame();
+</script>
+</body>
+</html>
