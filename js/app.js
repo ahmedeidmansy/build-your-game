@@ -6,6 +6,7 @@ import { publishGame } from './github.js';
 import { messagesProject, parseProject, validateProject, publishProject, updateProject, waitForBuild, loadTemplate } from './godot.js';
 import { chat as providerChat } from './providers.js';
 import * as AC from './account.js';
+import { generateArt, imageCapability, injectArt, artFiles } from './art.js';
 
 const $ = s => document.querySelector(s);
 const el = {
@@ -26,7 +27,8 @@ const el = {
   langBtn: $('#langBtn'),
   accBox: $('#account'), accSignedOut: $('#accSignedOut'), accSignedIn: $('#accSignedIn'),
   accEmail: $('#accEmail'), accPass: $('#accPass'), accIn: $('#accIn'), accUp: $('#accUp'),
-  accOut: $('#accOut'), accSync: $('#accSync'), accWho: $('#accWho'), accStatus: $('#accStatus')
+  accOut: $('#accOut'), accSync: $('#accSync'), accWho: $('#accWho'), accStatus: $('#accStatus'),
+  artToggle: $('#artToggle'), artHint: $('#artHint')
 };
 
 const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'platformer', 'puzzle', 'racing', 'strategy'];
@@ -243,6 +245,7 @@ function updateReadyLine() {
     el.readyLine.textContent = t('prov.wait');
     el.readyLine.className = 'hint';
   }
+  refreshArtHint();
 }
 
 // ------------------------------------------------------------------ run
@@ -270,6 +273,18 @@ function roleKeys() {
   const keys = {};
   for (const p of connectedProviders()) keys[p.id] = conns[p.id].key;
   return keys;
+}
+
+// Image generation needs an image-capable key (Gemini or OpenAI) and the visitor's consent.
+function artCapability() { return imageCapability(roleKeys()); }
+function artOn() { return !!(el.artToggle && el.artToggle.checked && artCapability()); }
+function refreshArtHint() {
+  if (!el.artHint) return;
+  const cap = artCapability();
+  el.artHint.textContent = cap ? t('art.ready') : t('art.need');
+  if (el.artToggle) el.artToggle.disabled = !cap;
+  if (!cap && el.artToggle) el.artToggle.checked = false;
+  if (cap && el.artToggle) el.artToggle.checked = true;
 }
 
 async function start(demoMode) {
@@ -320,6 +335,10 @@ async function start(demoMode) {
       maxRepairs: MAX_REPAIRS,
       signal: abortCtl.signal,
       demo,
+      makeArt: (!demoMode && artOn()) ? async ({ idea: gi, design, plan, signal }) => generateArt({
+        idea: gi, design, plan, cap: artCapability(), signal,
+        onProgress: (key, status, detail) => handleEvent({ type: 'log', text: 'ART ' + key + ': ' + status + (detail ? ' · ' + detail : '') })
+      }) : null,
       onEvent: handleEvent
     });
     showGame(result.html, result.title || idea, demoMode);
@@ -539,6 +558,8 @@ function renderProjects() {
     el.projectList.appendChild(li);
   }
 }
+if (el.artToggle) el.artToggle.addEventListener('change', refreshArtHint);
+
 el.newBtn.addEventListener('click', () => {
   el.idea.value = ''; el.details.value = '';
   el.player.hidden = true; el.run.hidden = true;
@@ -587,9 +608,9 @@ async function loadWorkflow() {
   return res.text();
 }
 
-async function buildProject({ idea, details, genre, gameLang, plan, design, ref, fix, base, isTemplate }) {
+async function buildProject({ idea, details, genre, gameLang, plan, design, ref, fix, base, isTemplate, art = [] }) {
   const ask = fix && fix.length ? idea + '\n\nFix these problems before anything else: ' + fix.join(' | ') : idea;
-  const messages = messagesProject({ idea: ask, details, genre, gameLang, plan, design, apiDoc: ref, base, isTemplate });
+  const messages = messagesProject({ idea: ask, details, genre, gameLang, plan, design, apiDoc: ref, base, isTemplate, art });
   const res = await askRole('coder', messages, 12000, 'project');
   return parseProject(res.text);
 }
@@ -697,6 +718,24 @@ async function startDesktop(baseProject = null) {
       addStep('design', 'done', design.length + ' chars');
     }
 
+    let artFilesMap = {};
+    let artKeys = [];
+    if (!baseProject && artOn()) {
+      addStep('art', 'run', '');
+      try {
+        const made = await generateArt({
+          idea, design, plan, cap: artCapability(), signal: abortCtl.signal,
+          onProgress: (key, status, detail) => appendLog('ART ' + key + ': ' + status + (detail ? ' · ' + detail : ''))
+        });
+        artFilesMap = artFiles(made.art);
+        artKeys = Object.keys(made.art);
+        addStep('art', artKeys.length ? 'done' : 'skip', artKeys.length ? artKeys.length + ' images' : t('art.none'));
+        if (made.failed && made.failed.length) appendLog('ART failed: ' + made.failed.join(' | '));
+      } catch (e) {
+        addStep('art', 'skip', String(e.message || e).slice(0, 120));
+      }
+    }
+
     addStep('project', 'run', labelFor('coder'));
     ref = await loadGodotRef();
     let starter = null;
@@ -707,8 +746,10 @@ async function startDesktop(baseProject = null) {
     let project = await buildProject({
       idea, details, genre, gameLang, plan, design, ref,
       base: baseProject ? baseProject.files : (starter ? starter.files : null),
-      isTemplate: !baseProject && !!starter
+      isTemplate: !baseProject && !!starter,
+      art: artKeys
     });
+    if (Object.keys(artFilesMap).length) project.files = { ...project.files, ...artFilesMap };
     addStep('project', 'done', (project.files['scripts/main.gd'] || '').split('\n').length + ' lines of GDScript');
 
     addStep('check', 'run', '');

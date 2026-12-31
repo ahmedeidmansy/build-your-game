@@ -283,6 +283,11 @@ export function toggleLang() {
 }
 
 Object.assign(STRINGS.ar, {
+  'stage.art': 'توليد صور الجرافيكس',
+  'art.label': 'توليد صور للجرافيكس بالذكاء الاصطناعي',
+  'art.ready': 'هيتولد ٤ صور (خلفية، أرضية، اللاعب، العدو) بمفتاحك، وبتتضاف للعبة.',
+  'art.need': 'توليد الصور محتاج مفتاح Gemini أو OpenAI. من غير كده اللعبة بتترسم بالكود زي العادي.',
+  'art.none': 'مفيش صور اتولدت',
   'acc.why': 'سجّل دخولك عشان مشاريعك تتحفظ على السيرفر وتفتحها من أي جهاز.',
   'acc.email': 'الإيميل', 'acc.pass': 'كلمة السر',
   'acc.in': 'تسجيل الدخول', 'acc.up': 'حساب جديد', 'acc.out': 'خروج', 'acc.sync': 'مزامنة',
@@ -294,6 +299,11 @@ Object.assign(STRINGS.ar, {
   'acc.local': 'محلي فقط'
 });
 Object.assign(STRINGS.en, {
+  'stage.art': 'Generating game art',
+  'art.label': 'Generate game graphics with AI',
+  'art.ready': 'Four images (backdrop, ground, player, enemy) are drawn with your own key and added to the game.',
+  'art.need': 'Image generation needs a Gemini or OpenAI key. Without one the game is drawn in code as before.',
+  'art.none': 'no images generated',
   'acc.why': 'Sign in to keep your projects on the server and open them from any device.',
   'acc.email': 'Email', 'acc.pass': 'Password',
   'acc.in': 'Sign in', 'acc.up': 'Create account', 'acc.out': 'Sign out', 'acc.sync': 'Sync',

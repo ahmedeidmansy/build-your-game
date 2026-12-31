@@ -276,3 +276,18 @@ What it does: sign-up / sign-in by email and password, projects and rounds saved
 after each build and each round, pulled on sign-in so any device shows the same list. Keys stay
 in the browser only; they are never uploaded. The anon key is public by design; row-level
 security is what protects the data.
+
+## Generated game art (optional)
+
+Tick "Generate game graphics with AI" before a build and the studio draws four images with
+the visitor's own key: a backdrop, a seamless ground texture, a player sprite and an enemy
+sprite. It uses `gemini-3.1-flash-image` (falling back to `gemini-2.5-flash-image`) or, if only
+OpenAI is connected, `gpt-image-1` (falling back to `dall-e-3`). No key of those two providers
+means no images: the games keep their procedural art and nothing fails.
+
+- Browser games get the images as `window.BYG_ART` data URLs; the code model is told the keys
+  and to fall back to procedural drawing when one is missing.
+- Godot projects get them as real files at `assets/gen/{backdrop,ground,player,foe}.png`, and the
+  model is told to load them defensively (`ResourceLoader.exists`) so a missing texture never
+  breaks the build.
+- Images cost the visitor's own quota with their provider, never ours.

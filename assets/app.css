@@ -212,3 +212,5 @@ details>*+*{margin-top:10px}
 .account .hint{margin:0;font-size:11px;line-height:1.5}
 .account .row{gap:6px}
 .cloudmark{font-size:11px;color:var(--dim)}
+.checkline{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 2px;cursor:pointer}
+.checkline input{width:16px;height:16px;margin:0}

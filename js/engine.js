@@ -2,6 +2,7 @@
 // Model calls go through js/providers.js: every provider is called directly from the browser with the user's own key.
 
 import { getProvider, chat as providerChat, parseRef } from './providers.js';
+import { artNote, injectArt } from './art.js';
 
 export const ROLES = ['planner', 'designer', 'coder', 'reviewer'];
 
@@ -141,11 +142,12 @@ Every number must be concrete: movement speed in units/second, gravity, jump imp
   ];
 }
 
-export function messagesCode({ design, plan, idea, gameLang, apiDoc, template, templateName }) {
+export function messagesCode({ design, plan, idea, gameLang, apiDoc, template, templateName, art = [] }) {
   return [
     { role: 'system', content: `You are the senior game programmer in an AI game studio. You are given a WORKING game that already runs on the gamekit engine, and a design document. Your job is to turn that working game into the user's game, keeping it running.
 
 ${CONTRACT.replace('__LANG__', langName(gameLang))}
+${art && art.length ? '\nEXCEPTION to rule 4: the host page may provide generated images (see GENERATED ART below). Those are the only images you may use.\n' + artNote(art, 'web') : ''}
 
 ENGINE REFERENCE (this is the whole engine; use it, do not reinvent it):
 ${apiDoc}
@@ -232,7 +234,7 @@ function pickTemplate(kit, genre, plan) {
 export async function runPipeline(opts) {
   const {
     idea, details = '', genre = 'auto', scope = 'tiny', gameLang = 'ar',
-    roles, keys, maxRepairs = 2, onEvent = () => {}, signal, demo = null
+    roles, keys, maxRepairs = 2, onEvent = () => {}, signal, demo = null, makeArt = null
   } = opts;
 
   const ev = e => { try { onEvent(e); } catch {} };
@@ -287,6 +289,23 @@ export async function runPipeline(opts) {
   ev({ type: 'log', text: 'DESIGN\n' + state.design.slice(0, 6000) });
   ev({ type: 'stage', id: 'design', status: 'done', detail: designRes.chars + ' chars' });
 
+  // 2b. art (optional, only when the visitor has an image-capable key)
+  let art = {};
+  if (makeArt) {
+    ev({ type: 'stage', id: 'art', status: 'run', detail: '' });
+    try {
+      const made = await makeArt({ idea, design: state.design, plan: state.plan, signal });
+      art = (made && made.art) || {};
+      const keys = Object.keys(art);
+      const failed = (made && made.failed) || [];
+      ev({ type: 'log', text: 'ART: ' + (keys.length ? keys.join(', ') : 'none') + (failed.length ? ' · failed: ' + failed.join(' | ') : '') });
+      ev({ type: 'stage', id: 'art', status: keys.length ? 'done' : 'skip', detail: keys.length ? keys.length + ' images' : 'skipped' });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      ev({ type: 'stage', id: 'art', status: 'skip', detail: String(e.message || e).slice(0, 120) });
+    }
+  }
+
   // 3. code -------------------------------------------------------------
   ev({ type: 'stage', id: 'code', status: 'run', detail: label('coder') });
   let apiDoc = '', templateSource = '', tpl = { id: 'platformer', name: 'platformer', file: 'platformer.html' };
@@ -303,7 +322,8 @@ export async function runPipeline(opts) {
     }
   }
   const codeRes = await ask('coder', 'code', messagesCode({
-    design: state.design, plan, idea, gameLang, apiDoc, template: templateSource, templateName: tpl.name
+    design: state.design, plan, idea, gameLang, apiDoc, template: templateSource, templateName: tpl.name,
+    art: Object.keys(art)
   }), 12000);
   let code = '';
   try {
@@ -387,6 +407,12 @@ export async function runPipeline(opts) {
     } catch (e) {
       ev({ type: 'stage', id: 'extend', status: 'fail', detail: String(e.message || e).slice(0, 120) });
     }
+  }
+
+  if (Object.keys(art).length) {
+    code = injectArt(code, art);
+    state.code = code;
+    ev({ type: 'log', text: 'ART injected: ' + Object.keys(art).join(', ') });
   }
 
   const title = (state.plan && state.plan.title) || idea;

@@ -4,6 +4,8 @@
 
 import { whoami } from './github.js';
 
+import { artNote } from './art.js';
+
 const API = 'https://api.github.com';
 
 function headers(token) {
@@ -53,7 +55,7 @@ export const REQUIRED = ['project.godot', 'export_presets.cfg', 'scenes/main.tsc
 
 // ---------------------------------------------------------------- prompts
 
-export function messagesProject({ idea, details, genre, gameLang, plan, design, apiDoc, base, isTemplate }) {
+export function messagesProject({ idea, details, genre, gameLang, plan, design, apiDoc, base, isTemplate, art = [] }) {
   const system = `You are the lead developer of a small game studio. You build a REAL Godot 4.3 desktop game: a project of plain text files that GitHub Actions compiles into a Windows .exe. You are not writing a web game and not writing HTML.
 
 Return ONLY valid JSON, no markdown fence, exactly this shape:
@@ -65,12 +67,12 @@ HARD RULES (a violation means the build fails and you get it back to fix):
 3. Keep export_presets.cfg exactly as given: preset name "Windows Desktop", platform "Windows Desktop", export_path "exports/Game.exe", binary_format/embed_pck=true. Do not rename the preset.
 4. Godot 4.3 syntax only: GDScript 4 (func _ready() -> void:, @onready, await, Callable). No Godot 3 syntax, no "onready var" without @, no "yield".
 5. Use TABS for indentation in every .gd file, never spaces, and never mix them.
-6. Build the world in code (BoxMesh, SphereMesh, PlaneMesh, StandardMaterial3D, DirectionalLight3D, Camera3D, Label, Button). No external images, models, sounds or fonts, nothing to download, no import files.
+6. Build the world in code (BoxMesh, SphereMesh, PlaneMesh, StandardMaterial3D, DirectionalLight3D, Camera3D, Label, Button). No external images, models, sounds or fonts, nothing to download, no import files — except the generated art files listed under GENERATED ART, which are already in the project and are the only images you may load.
 7. Every scene file you write must reference only scripts you actually provide: [ext_resource type="Script" path="res://scripts/xxx.gd" id="..."]. Keep the main scene rooted at a Node3D with main.gd attached.
 8. The game must open with a start screen (CanvasLayer + Label + Button), show a HUD, and have a reachable win state and lose state, each restarting without reloading.
 9. Input: keyboard (WASD/arrows/Space/Esc) and it must not depend on a mouse. Arabic in-game text in ${gameLang === 'en' ? 'English' : 'Arabic'}.
 10. No placeholder comments like TODO, no empty functions, no "pass" bodies, no console spam. Keep the project under ~900 lines of GDScript in total.
-11. Everything must be playable: concrete speeds, real numbers, no pseudo-code.`;
+11. Everything must be playable: concrete speeds, real numbers, no pseudo-code.` + (art && art.length ? '\n\n' + artNote(art, 'godot') : '');
 
   const user = base && isTemplate
     ? `This is a WORKING Godot starter project. Rewrite it into the user's game: keep the same file layout (project.godot, export_presets.cfg, scenes/main.tscn, scripts/kit.gd, scripts/main.gd), keep every helper you still need, and replace the game itself.
@@ -213,16 +215,21 @@ function b64(str) {
   return btoa(bin);
 }
 
+function toB64(content) {
+  if (content && typeof content === 'object' && content.b64) return content.b64;
+  return b64(String(content));
+}
+
 async function putFile(token, owner, repo, path, content, message) {
   const url = `/repos/${owner}/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
   try {
-    return await gh(token, url, { method: 'PUT', body: JSON.stringify({ message, content: b64(content) }) });
+    return await gh(token, url, { method: 'PUT', body: JSON.stringify({ message, content: toB64(content) }) });
   } catch (e) {
     if (e.status !== 422) throw e;
     // the file already exists: update it with its sha
     const existing = await gh(token, url).catch(() => null);
     if (!existing || !existing.sha) throw e;
-    return gh(token, url, { method: 'PUT', body: JSON.stringify({ message, content: b64(content), sha: existing.sha }) });
+    return gh(token, url, { method: 'PUT', body: JSON.stringify({ message, content: toB64(content), sha: existing.sha }) });
   }
 }
 
