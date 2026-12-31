@@ -257,3 +257,22 @@ MIT — see [LICENSE](LICENSE).
 - فيه تجربة جاهزة بدون مفتاح من زرار «تجربة بدون مفتاح».
 
 التشغيل محليًا: `python3 -m http.server 8080` وبعدين افتح `http://localhost:8080`.
+
+## Accounts + cloud sync (optional, free)
+
+The site works with no account: projects live in the browser. To turn accounts on
+(sign in, see your projects, resume from any device, over days), use a free Supabase project:
+
+1. Create a free project at [supabase.com](https://supabase.com) (free plan allows 2 active
+   projects per organization).
+2. Open **SQL Editor → New query**, paste `supabase/schema.sql`, and run it. That creates
+   `public.byg_projects` with row-level security so each user only sees their own rows.
+3. Open **Project settings → API**, copy **Project URL** and the **anon public** key into
+   `js/config.js` (`SUPABASE_URL`, `SUPABASE_ANON_KEY`), and redeploy.
+4. Optional: **Authentication → Providers → Email** — turn off "Confirm email" if you want
+   sign-up to log in immediately.
+
+What it does: sign-up / sign-in by email and password, projects and rounds saved to the server
+after each build and each round, pulled on sign-in so any device shows the same list. Keys stay
+in the browser only; they are never uploaded. The anon key is public by design; row-level
+security is what protects the data.

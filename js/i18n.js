@@ -281,3 +281,26 @@ export function initLang() {
 export function toggleLang() {
   return setLang(current === 'ar' ? 'en' : 'ar');
 }
+
+Object.assign(STRINGS.ar, {
+  'acc.why': 'سجّل دخولك عشان مشاريعك تتحفظ على السيرفر وتفتحها من أي جهاز.',
+  'acc.email': 'الإيميل', 'acc.pass': 'كلمة السر',
+  'acc.in': 'تسجيل الدخول', 'acc.up': 'حساب جديد', 'acc.out': 'خروج', 'acc.sync': 'مزامنة',
+  'acc.signedIn': 'مسجّل دخول', 'acc.off': 'الحساب مش مفعّل على النسخة دي (محتاج مشروع Supabase).',
+  'acc.syncing': 'بزامن...', 'acc.saved': 'محفوظ على السيرفر ✓', 'acc.pulled': 'تم سحب',
+  'acc.err': 'مشكلة في المزامنة:', 'acc.need': 'اكتب الإيميل وكلمة السر.',
+  'acc.confirm': 'اتعمل الحساب. لو الموقع طلب تأكيد إيميل، افتح الإيميل وفعّله وبعدين سجّل دخول.',
+  'acc.wrong': 'الإيميل أو كلمة السر غلط.',
+  'acc.local': 'محلي فقط'
+});
+Object.assign(STRINGS.en, {
+  'acc.why': 'Sign in to keep your projects on the server and open them from any device.',
+  'acc.email': 'Email', 'acc.pass': 'Password',
+  'acc.in': 'Sign in', 'acc.up': 'Create account', 'acc.out': 'Sign out', 'acc.sync': 'Sync',
+  'acc.signedIn': 'Signed in', 'acc.off': 'Accounts are not switched on in this copy yet (needs a Supabase project).',
+  'acc.syncing': 'Syncing...', 'acc.saved': 'Saved to server ✓', 'acc.pulled': 'Pulled',
+  'acc.err': 'Sync problem:', 'acc.need': 'Enter email and password.',
+  'acc.confirm': 'Account created. If the site asks for email confirmation, confirm it then sign in.',
+  'acc.wrong': 'Wrong email or password.',
+  'acc.local': 'local only'
+});

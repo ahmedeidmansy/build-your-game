@@ -5,6 +5,7 @@ import { PROVIDERS, getProvider, listModels, rankForRole, roleRef, parseRef } fr
 import { publishGame } from './github.js';
 import { messagesProject, parseProject, validateProject, publishProject, updateProject, waitForBuild, loadTemplate } from './godot.js';
 import { chat as providerChat } from './providers.js';
+import * as AC from './account.js';
 
 const $ = s => document.querySelector(s);
 const el = {
@@ -22,7 +23,10 @@ const el = {
   projectList: $('#projectList'), newBtn: $('#newBtn'),
   helpBtn: $('#helpBtn'), help: $('#help'), helpClose: $('#helpClose'),
   codeModal: $('#codeModal'), codeClose: $('#codeClose'), codeView: $('#codeView'),
-  langBtn: $('#langBtn')
+  langBtn: $('#langBtn'),
+  accBox: $('#account'), accSignedOut: $('#accSignedOut'), accSignedIn: $('#accSignedIn'),
+  accEmail: $('#accEmail'), accPass: $('#accPass'), accIn: $('#accIn'), accUp: $('#accUp'),
+  accOut: $('#accOut'), accSync: $('#accSync'), accWho: $('#accWho'), accStatus: $('#accStatus')
 };
 
 const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'platformer', 'puzzle', 'racing', 'strategy'];
@@ -495,9 +499,10 @@ function writeProjects(list) {
 }
 function saveProject(p) {
   const list = readProjects().filter(x => x.id !== p.id);
-  list.unshift(p);
+  list.unshift({ ...p, updated_at: new Date().toISOString() });
   writeProjects(list);
   renderProjects();
+  cloudSave();
 }
 function renderProjects() {
   const list = readProjects();
@@ -527,6 +532,7 @@ function renderProjects() {
     d.type = 'button'; d.className = 'del'; d.textContent = '×'; d.title = 'delete';
     d.addEventListener('click', () => {
       writeProjects(readProjects().filter(x => x.id !== p.id));
+      if (AC.configured() && AC.currentUser()) AC.deleteProject(p.id).catch(() => {});
       renderProjects();
     });
     li.append(b, d);
@@ -597,6 +603,7 @@ function pushRound(id, round) {
   list.unshift(round);
   try { localStorage.setItem('aigs.rounds.' + id, JSON.stringify(list.slice(0, 8))); } catch {}
   renderRounds(id);
+  cloudSave();
 }
 function renderRounds(id) {
   if (!el.rounds) return;
@@ -794,3 +801,92 @@ el.nextRound.addEventListener('click', () => {
   if (!lastProject) { el.dlStatus.textContent = t('msg.needIdea'); return; }
   startDesktop(lastProject);
 });
+
+// ------------------------------------------------------------------ accounts + cloud sync
+
+function setAccStatus(msg) { if (el.accStatus) el.accStatus.textContent = msg || ''; }
+
+function renderAccount() {
+  if (!el.accBox) return;
+  if (!AC.configured()) { el.accBox.hidden = true; return; }
+  el.accBox.hidden = false;
+  const u = AC.currentUser();
+  el.accSignedOut.hidden = !!u;
+  el.accSignedIn.hidden = !u;
+  if (u) el.accWho.textContent = t('acc.signedIn') + ': ' + u.email;
+}
+
+function currentProjectPayload() {
+  if (!current) return null;
+  const base = readProjects().find(x => x.id === current.id) || { id: current.id, code: current.code, title: current.title };
+  return { ...base, rounds: readRounds(current.id) };
+}
+
+async function cloudSave() {
+  if (!AC.configured() || !AC.currentUser()) return;
+  const payload = currentProjectPayload();
+  if (!payload) return;
+  try { await AC.saveProject(payload); setAccStatus(t('acc.saved')); }
+  catch (e) { setAccStatus(t('acc.err') + ' ' + (e.message || e)); }
+}
+
+async function cloudPull() {
+  if (!AC.configured() || !AC.currentUser()) return;
+  setAccStatus(t('acc.syncing'));
+  try {
+    const rows = await AC.listProjects();
+    const byId = new Map(readProjects().map(p => [p.id, p]));
+    for (const r of rows) {
+      const { rounds, updated_at, ...proj } = r;
+      if (rounds && rounds.length) {
+        try { localStorage.setItem('aigs.rounds.' + r.id, JSON.stringify(rounds.slice(0, 8))); } catch {}
+      }
+      const prev = byId.get(r.id);
+      const newer = !prev || !prev.updated_at || !updated_at || updated_at >= prev.updated_at;
+      if (newer) byId.set(r.id, { ...(prev || {}), ...proj, updated_at });
+    }
+    writeProjects([...byId.values()]);
+    renderProjects();
+    setAccStatus(t('acc.pulled') + ' ' + rows.length);
+  } catch (e) { setAccStatus(t('acc.err') + ' ' + (e.message || e)); }
+}
+
+if (el.accIn) el.accIn.addEventListener('click', async () => {
+  const email = (el.accEmail.value || '').trim(), pass = el.accPass.value || '';
+  if (!email || !pass) { setAccStatus(t('acc.need')); return; }
+  setAccStatus(t('acc.syncing'));
+  try {
+    await AC.signIn(email, pass);
+    el.accPass.value = '';
+    renderAccount();
+    await cloudPull();
+  } catch (e) {
+    const m = (e.status === 400 || /invalid/i.test(e.message || '')) ? t('acc.wrong') : (t('acc.err') + ' ' + (e.message || e));
+    setAccStatus(m);
+  }
+});
+
+if (el.accUp) el.accUp.addEventListener('click', async () => {
+  const email = (el.accEmail.value || '').trim(), pass = el.accPass.value || '';
+  if (!email || !pass) { setAccStatus(t('acc.need')); return; }
+  setAccStatus(t('acc.syncing'));
+  try {
+    const r = await AC.signUp(email, pass);
+    el.accPass.value = '';
+    renderAccount();
+    if (r.signedIn) await cloudPull(); else setAccStatus(t('acc.confirm'));
+  } catch (e) { setAccStatus(t('acc.err') + ' ' + (e.message || e)); }
+});
+
+if (el.accOut) el.accOut.addEventListener('click', async () => {
+  await AC.signOut(); renderAccount(); setAccStatus(t('acc.local'));
+});
+
+if (el.accSync) el.accSync.addEventListener('click', () => cloudPull());
+
+(async function initAccount() {
+  if (!AC.configured()) { renderAccount(); return; }
+  if (AC.currentSession()) await AC.refresh();
+  renderAccount();
+  if (AC.currentUser()) cloudPull();
+})();
