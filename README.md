@@ -1,6 +1,8 @@
 # Build Your Game 🎮
 
-**Turn a game idea into a playable browser game.** You write the idea and description, paste your own API key for the
+**A game factory.** Write an idea, connect your own AI key, and the site builds a real **Godot 4 desktop game**: the
+project lands on your own GitHub, GitHub Actions compiles it into a **Windows .exe**, and you download it from a release
+and play it on your laptop like any other game. A browser game is available as the other output. You write the idea and description, paste your own API key for the
 AI company you use (one field per provider, nothing else to configure), and an orchestrator model splits the work
 across roles — story and design, code, physics review — then hands back a complete Three.js game you can play in the
 page, download as one HTML file, or publish straight to your own GitHub account. If the game throws errors when it
@@ -9,6 +11,11 @@ runs, the orchestrator sends them back to the coder and repairs until it works.
 **It is a website.** Nothing to install: open the page, type an idea, press build.
 
 Live app: **https://ahmedeidmansy.github.io/build-your-game/**
+
+| Output | What you get |
+| --- | --- |
+| **Windows game** (default) | A Godot 4 project on your GitHub + a GitHub Actions build that publishes `Game-Windows.zip` to a release. Download, unzip, double-click. |
+| **Browser game** | One self-contained Three.js HTML file you can play in the page, download, or publish to a repo. |
 
 - 100% static site. No backend, no database, no accounts.
 - Bring your own keys. Each key is stored in your browser (`localStorage`) and sent only to the company that owns the
@@ -72,7 +79,27 @@ static page cannot exchange a code for a token — that needs a server holding a
 project 100% static. If you want true one-click connect later, the smallest change is a free Cloudflare Worker that
 does only the code→token exchange; the rest of the app stays as it is.
 
-### The engine, the templates and the assets
+### The desktop pipeline
+
+1. The models write a **Godot 4.3 project** as text files: `project.godot`, `export_presets.cfg`, `scenes/main.tscn`,
+   `scripts/main.gd` (plus any extra scripts). Everything is built in code, so there is no asset import step.
+2. The site checks the project before uploading: required files, a valid `run/main_scene`, the export preset intact,
+   Godot 4 syntax (no `yield`, no `KinematicBody`, no bare `onready`), balanced brackets, no tabs/spaces mixing, every
+   `res://` reference present in the project.
+3. It creates a repo on the visitor's account and pushes the project with
+   `.github/workflows/export.yml`, which downloads Godot 4.3 + export templates, exports the Windows build and attaches
+   `Game-Windows.zip` to a release. Free: public repos get unlimited standard Actions minutes.
+4. The site watches the run through the GitHub API and hands back the download link. If the build fails, the failing
+   step (and the error the workflow writes to a commit status) goes back to the coder for one repair commit, then the
+   build runs again.
+5. **Rounds**: a finished game can be extended without starting over — the next round sends the current project plus
+   the change you ask for, commits it to the same repo, and Actions rebuilds. Each round is a saved commit, so the
+   game grows part by part.
+
+Verified end to end on a throwaway repo: the starter project imported, exported and published `Game-Windows.zip`
+(29.3 MB) in about a minute and a half of Actions time.
+
+### The engine, the templates and the assets (browser output)
 
 A model writing a whole game from scratch every time is fragile. So the site ships a working engine and five working
 starter games, and the model rewrites a starter instead of inventing a runtime:
@@ -148,7 +175,9 @@ If you fork it, update the two GitHub links in `index.html` (header and footer).
 | `js/i18n.js` | Arabic + English UI strings, language switch |
 | `js/providers.js` | One adapter per provider: model list + streaming chat (OpenAI-compatible, Anthropic, Gemini) |
 | `js/engine.js` | Role prompts, the orchestrator pipeline, the sandbox validator |
-| `js/github.js` | Publishes a finished game to the visitor's own GitHub account |
+| `js/github.js` | Publishes a browser game to the visitor's own GitHub account |
+| `js/godot.js` | The desktop pipeline: Godot prompts, project checks, publish, Actions polling, repair |
+| `engine/godot/` | The Godot 4.3 starter project, its Windows export preset, the Arabic UI font and the export workflow |
 | `engine/gamekit.js` | The runtime engine every generated game uses |
 | `engine/templates/*` | Five working starter games, one per genre |
 | `engine/API.md` | The engine reference handed to the coder model |
