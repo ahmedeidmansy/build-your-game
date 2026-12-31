@@ -3,7 +3,7 @@ import { initLang, toggleLang, t, getLang } from './i18n.js';
 import * as E from './engine.js';
 import { PROVIDERS, getProvider, listModels, rankForRole, roleRef, parseRef } from './providers.js';
 import { publishGame } from './github.js';
-import { messagesProject, parseProject, validateProject, publishProject, updateProject, waitForBuild } from './godot.js';
+import { messagesProject, parseProject, validateProject, publishProject, updateProject, waitForBuild, loadTemplate } from './godot.js';
 import { chat as providerChat } from './providers.js';
 
 const $ = s => document.querySelector(s);
@@ -18,7 +18,7 @@ const el = {
   fsBtn: $('#fsBtn'), dlBtn: $('#dlBtn'), codeBtn: $('#codeBtn'), playHint: $('#playHint'),
   publish: $('#publish'), ghToken: $('#ghToken'), ghPublish: $('#ghPublish'), ghStatus: $('#ghStatus'),
   output: $('#output'), download: $('#download'), dlGame: $('#dlGame'), dlRepo: $('#dlRepo'), dlStatus: $('#dlStatus'),
-  nextIdea: $('#nextIdea'), nextRound: $('#nextRound'),
+  nextIdea: $('#nextIdea'), nextRound: $('#nextRound'), rounds: $('#rounds'),
   projectList: $('#projectList'), newBtn: $('#newBtn'),
   helpBtn: $('#helpBtn'), help: $('#help'), helpClose: $('#helpClose'),
   codeModal: $('#codeModal'), codeClose: $('#codeClose'), codeView: $('#codeView'),
@@ -581,11 +581,60 @@ async function loadWorkflow() {
   return res.text();
 }
 
-async function buildProject({ idea, details, genre, gameLang, plan, design, ref, fix, base }) {
+async function buildProject({ idea, details, genre, gameLang, plan, design, ref, fix, base, isTemplate }) {
   const ask = fix && fix.length ? idea + '\n\nFix these problems before anything else: ' + fix.join(' | ') : idea;
-  const messages = messagesProject({ idea: ask, details, genre, gameLang, plan, design, apiDoc: ref, base });
+  const messages = messagesProject({ idea: ask, details, genre, gameLang, plan, design, apiDoc: ref, base, isTemplate });
   const res = await askRole('coder', messages, 12000, 'project');
   return parseProject(res.text);
+}
+
+// Rounds: every build of a project is kept, so a bad round can be rolled back.
+function readRounds(id) {
+  try { return JSON.parse(localStorage.getItem('aigs.rounds.' + id) || '[]'); } catch { return []; }
+}
+function pushRound(id, round) {
+  const list = readRounds(id);
+  list.unshift(round);
+  try { localStorage.setItem('aigs.rounds.' + id, JSON.stringify(list.slice(0, 8))); } catch {}
+  renderRounds(id);
+}
+function renderRounds(id) {
+  if (!el.rounds) return;
+  const list = id ? readRounds(id) : [];
+  el.rounds.innerHTML = '';
+  if (!list.length) return;
+  const title = document.createElement('div');
+  title.className = 'hint';
+  title.textContent = t('rounds.title');
+  el.rounds.appendChild(title);
+  list.forEach((r, i) => {
+    const row = document.createElement('div');
+    row.className = 'row wrap round-row';
+    const label = document.createElement('span');
+    label.className = 'hint';
+    label.textContent = '#' + (list.length - i) + ' · ' + new Date(r.ts).toLocaleTimeString() + ' · ' + (r.idea || '').slice(0, 40);
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'ghost small';
+    back.textContent = t('rounds.restore');
+    back.addEventListener('click', () => restoreRound(r));
+    row.append(label, back);
+    el.rounds.appendChild(row);
+  });
+}
+
+async function restoreRound(round) {
+  if (!round || !round.files || !lastProject) return;
+  const token = el.ghToken.value.trim();
+  if (!token) { el.dlStatus.textContent = t('pub.needToken'); return; }
+  el.dlStatus.textContent = t('rounds.working');
+  try {
+    await updateProject({ token, owner: lastProject.owner, repo: lastProject.repo, files: round.files, message: 'Restore round ' + (round.n || '') });
+    lastProject.files = round.files;
+    el.dlStatus.textContent = t('rounds.restored');
+  } catch (e) {
+    el.dlStatus.textContent = t('rounds.fail') + ' ' + String(e.message || e).slice(0, 120);
+  }
 }
 
 async function startDesktop(baseProject = null) {
@@ -643,9 +692,15 @@ async function startDesktop(baseProject = null) {
 
     addStep('project', 'run', labelFor('coder'));
     ref = await loadGodotRef();
+    let starter = null;
+    if (!baseProject) {
+      starter = await loadTemplate(genre, JSON.stringify(plan)).catch(() => null);
+      if (starter) appendLog('TEMPLATE: ' + starter.id);
+    }
     let project = await buildProject({
       idea, details, genre, gameLang, plan, design, ref,
-      base: baseProject ? baseProject.files : null
+      base: baseProject ? baseProject.files : (starter ? starter.files : null),
+      isTemplate: !baseProject && !!starter
     });
     addStep('project', 'done', (project.files['scripts/main.gd'] || '').split('\n').length + ' lines of GDScript');
 
@@ -706,6 +761,13 @@ async function startDesktop(baseProject = null) {
     addStep('build', 'done', build.assetName || 'release ready');
     addStep('ready', 'done', '');
     lastProject = { owner, repo, repoUrl, files: project.files, title: project.title };
+    pushRound(current.id, {
+      n: readRounds(current.id).length + 1,
+      ts: Date.now(),
+      idea: baseProject ? idea : project.title,
+      files: project.files,
+      build: build.downloadUrl
+    });
     el.dlGame.href = build.downloadUrl;
     el.dlGame.hidden = false;
     el.dlStatus.textContent = t('msg.readyDl') + ' · ' + (build.sizeMB || '?') + ' MB';

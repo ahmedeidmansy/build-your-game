@@ -24,11 +24,36 @@ async function gh(token, path, opts = {}) {
   return body;
 }
 
+const GENRE_TEMPLATE = {
+  platformer: 'platformer', action3d: 'platformer', shooter: 'shooter', topdown: 'shooter',
+  puzzle: 'puzzle', racing: 'racing', strategy: 'strategy'
+};
+
+/** Load one of the five working Godot starter projects, ready to be rewritten for the idea. */
+export async function loadTemplate(genre, planText = '') {
+  let id = GENRE_TEMPLATE[genre];
+  if (!id) {
+    const t = (planText || '').toLowerCase();
+    if (/strateg|rts|base|wave|استراتيج|قاعدة/.test(t)) id = 'strategy';
+    else if (/rac|lap|drive|car|سباق/.test(t)) id = 'racing';
+    else if (/puzzle|logic|match|لغز|ألغاز/.test(t)) id = 'puzzle';
+    else if (/shoot|gun|bullet|دفاع|تصويب/.test(t)) id = 'shooter';
+    else id = 'platformer';
+  }
+  const base = new URL('engine/godot/templates/' + id + '/', document.baseURI);
+  const files = {};
+  for (const path of ['project.godot', 'export_presets.cfg', 'scenes/main.tscn', 'scripts/kit.gd', 'scripts/main.gd']) {
+    const res = await fetch(base + path).catch(() => null);
+    if (res && res.ok) files[path] = await res.text();
+  }
+  return { id, files };
+}
+
 export const REQUIRED = ['project.godot', 'export_presets.cfg', 'scenes/main.tscn', 'scripts/main.gd'];
 
 // ---------------------------------------------------------------- prompts
 
-export function messagesProject({ idea, details, genre, gameLang, plan, design, apiDoc, base }) {
+export function messagesProject({ idea, details, genre, gameLang, plan, design, apiDoc, base, isTemplate }) {
   const system = `You are the lead developer of a small game studio. You build a REAL Godot 4.3 desktop game: a project of plain text files that GitHub Actions compiles into a Windows .exe. You are not writing a web game and not writing HTML.
 
 Return ONLY valid JSON, no markdown fence, exactly this shape:
@@ -47,7 +72,20 @@ HARD RULES (a violation means the build fails and you get it back to fix):
 10. No placeholder comments like TODO, no empty functions, no "pass" bodies, no console spam. Keep the project under ~900 lines of GDScript in total.
 11. Everything must be playable: concrete speeds, real numbers, no pseudo-code.`;
 
-  const user = base
+  const user = base && isTemplate
+    ? `This is a WORKING Godot starter project. Rewrite it into the user's game: keep the same file layout (project.godot, export_presets.cfg, scenes/main.tscn, scripts/kit.gd, scripts/main.gd), keep every helper you still need, and replace the game itself.
+
+Starter project as JSON:
+${JSON.stringify(base)}
+
+The user's game idea: ${idea}
+${details ? 'Extra detail: ' + details : ''}
+
+Design document:
+${design}
+
+Return the COMPLETE new project JSON (every file, full contents), same shape.`
+    : base
     ? `The project already exists and builds. Here is the current version as JSON:
 ${JSON.stringify(base)}
 
