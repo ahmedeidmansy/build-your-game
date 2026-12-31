@@ -193,3 +193,6 @@ details>*+*{margin-top:10px}
 .prov-status.ok{color:var(--ok)}
 .prov-status.bad{color:var(--bad)}
 .prov input[type=password],.prov input[type=text]{font-size:13px;padding:7px 10px}
+
+/* the hidden attribute must win over display:flex on cards/modals */
+[hidden]{display:none !important}
