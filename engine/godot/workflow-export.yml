@@ -29,6 +29,17 @@ jobs:
       - name: Import the project
         run: ./godot --headless --path . --import || true
 
+      - name: Run the game headlessly and catch script errors
+        run: |
+          set -o pipefail
+          timeout 40 ./godot --headless --path . --quit-after 240 2>&1 | tee "$RUNNER_TEMP/run.log" || true
+          echo "---- headless run output ----"
+          cat "$RUNNER_TEMP/run.log"
+          if grep -qE "SCRIPT ERROR|Parse Error|Invalid call|Cannot open|Failed to load" "$RUNNER_TEMP/run.log"; then
+            echo "::error::The game reported errors when it was actually run"
+            exit 1
+          fi
+
       - name: Export the Windows build
         run: |
           set -o pipefail
@@ -40,7 +51,10 @@ jobs:
       - name: Report a failure so the site can fix it
         if: failure()
         run: |
-          MSG=$(tail -c 400 "$RUNNER_TEMP/export.log" 2>/dev/null | tr '\n' ' ' | tr -d '"' | cut -c1-120)
+          LOG="$RUNNER_TEMP/export.log"
+          [ -s "$LOG" ] || LOG="$RUNNER_TEMP/run.log"
+          MSG=$(grep -E "SCRIPT ERROR|Parse Error|ERROR|error" "$LOG" 2>/dev/null | head -3 | tr '\n' ' ' | tr -d '"' | cut -c1-120)
+          [ -n "$MSG" ] || MSG=$(tail -c 300 "$LOG" 2>/dev/null | tr '\n' ' ' | tr -d '"' | cut -c1-120)
           curl -s -X POST \
             -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
             -H "Accept: application/vnd.github+json" \
