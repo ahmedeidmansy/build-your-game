@@ -1,17 +1,21 @@
-# AI Game Studio 🎮
+# Build Your Game 🎮
 
-**Turn a game idea into a playable browser game.** You write the idea and description, plug in your own
-[OpenRouter](https://openrouter.ai/keys) key, and an orchestrator model splits the work across roles — story and
-design, code, physics review — and hands back a complete Three.js game you can play in the page and download as one
-HTML file. If the game throws errors when it runs, the orchestrator sends them back to the coder and repairs until it
-works.
+**Turn a game idea into a playable browser game.** You write the idea and description, connect your own API key for
+each AI provider you use, and an orchestrator model splits the work across roles — story and design, code, physics
+review — then hands back a complete Three.js game you can play in the page and download as one HTML file. If the game
+throws errors when it runs, the orchestrator sends them back to the coder and repairs until it works.
 
-Live app: **https://ahmedeidmansy.github.io/ai-game-studio/**
+**It is a website.** Nothing to install: open the page, type an idea, press build.
+
+Live app: **https://ahmedeidmansy.github.io/build-your-game/**
 
 - 100% static site. No backend, no database, no accounts.
-- Your API key is stored in your browser (`localStorage`) and sent only to OpenRouter.
-- Free OpenRouter models work end to end. The site itself costs nothing to run.
-- Try it without a key with the built-in demo.
+- Bring your own keys. Each key is stored in your browser (`localStorage`) and sent only to the company that owns the
+  model — never to us, because there is no "us" server.
+- Works with Google Gemini, OpenAI, Anthropic (Claude), DeepSeek, Groq, Mistral, xAI (Grok), and any
+  OpenAI-compatible endpoint.
+- Mix providers in one build: the designer can be Gemini, the coder Claude, the reviewer DeepSeek.
+- Try it with no key at all using the built-in demo.
 
 ---
 
@@ -46,13 +50,13 @@ idea + description
    playable game + download (.html)
 ```
 
-Every stage is kept, so a run is fully reproducible and each project is stored in your browser and can be reopened.
+Every stage is kept, so a run is reproducible and each project is stored in your browser and can be reopened.
 
-### Roles are just model slots
+### Four roles, any provider
 
-The four roles are separate dropdowns, filled live from the OpenRouter model list (`/api/v1/models`), free models
-first. Any model works, free or paid, one key for all of them. Defaults prefer free models and fall back to whatever
-free model is available if a preferred id disappears.
+The four roles are separate dropdowns filled from the live model list of every provider you connected. Nothing is
+hardcoded: the app asks each provider for its own models, so a retired model id never breaks a build. Defaults are
+ranked by name for the role (bigger/better models first, small or embedding models filtered out).
 
 ### The generated game contract
 
@@ -66,8 +70,8 @@ Every generated game must be one HTML file that:
 - has a start screen, a HUD, and reachable win and lose states with a restart that does not reload;
 - avoids deprecated Three.js APIs, `alert`, `eval`, `document.write` and `localStorage` (it runs sandboxed).
 
-That contract is what makes the output portable: the downloaded file plays offline from your desktop, and the same
-file runs unchanged inside the preview frame.
+That contract is what makes the output portable: the downloaded file plays from your desktop, and the same file runs
+unchanged inside the preview frame.
 
 ### Why the validator matters
 
@@ -80,8 +84,8 @@ actually ticking. Only then is the game shown. Errors go back to the coder as te
 ## Run it locally
 
 ```bash
-git clone https://github.com/ahmedeidmansy/ai-game-studio.git
-cd ai-game-studio
+git clone https://github.com/ahmedeidmansy/build-your-game.git
+cd build-your-game
 python3 -m http.server 8080
 # open http://localhost:8080
 ```
@@ -92,7 +96,7 @@ No build step, no dependencies. Any static server works (GitHub Pages, Cloudflar
 
 1. Fork this repository.
 2. Settings → Pages → Source: *Deploy from a branch* → `main` / `/ (root)`.
-3. Open `https://<your-user>.github.io/ai-game-studio/`.
+3. Open `https://<your-user>.github.io/build-your-game/`.
 
 If you fork it, update the two GitHub links in `index.html` (header and footer).
 
@@ -100,24 +104,43 @@ If you fork it, update the two GitHub links in `index.html` (header and footer).
 
 | Path | What it does |
 | --- | --- |
-| `index.html` | The page: idea form, key, roles, run timeline, player |
+| `index.html` | The page: idea form, provider keys, roles, run timeline, player |
 | `assets/app.css` | Styling (dark, RTL/LTR aware) |
 | `js/i18n.js` | Arabic + English UI strings, language switch |
-| `js/engine.js` | OpenRouter client, role prompts, the pipeline, the sandbox validator |
-| `js/app.js` | UI wiring, projects in `localStorage`, download, fullscreen |
+| `js/providers.js` | One adapter per provider: model list + streaming chat (OpenAI-compatible, Anthropic, Gemini) |
+| `js/engine.js` | Role prompts, the orchestrator pipeline, the sandbox validator |
+| `js/app.js` | UI wiring, connections, projects in `localStorage`, download, fullscreen |
 | `demo/*` | The no-key demo: a real plan, design doc and game, plus a deliberately broken build that the repair step fixes |
+
+## Providers and browser access
+
+All providers are called directly from the tab, so each one must allow browser requests (CORS). The adapters use:
+
+| Provider | Endpoint | Auth |
+| --- | --- | --- |
+| Google Gemini | `generativelanguage.googleapis.com/v1beta` | `?key=` |
+| OpenAI | `api.openai.com/v1` | `Authorization: Bearer` |
+| Anthropic | `api.anthropic.com/v1` | `x-api-key` + `anthropic-dangerous-direct-browser-access: true` |
+| DeepSeek | `api.deepseek.com/v1` | `Authorization: Bearer` |
+| Groq | `api.groq.com/openai/v1` | `Authorization: Bearer` |
+| Mistral | `api.mistral.ai/v1` | `Authorization: Bearer` |
+| xAI | `api.x.ai/v1` | `Authorization: Bearer` |
+| Custom | any `/chat/completions` endpoint | `Authorization: Bearer` |
+
+A provider's model list is read live with your key, so the dropdowns always match what that key can actually use.
 
 ## Cost and privacy
 
-- The app is static: no server sees your key, your idea, or your game. Only OpenRouter does.
-- Pick models marked **Free** and a build costs nothing. Paid models show their input price per million tokens.
-- The key is saved only if "remember it in this browser" is checked; uncheck it and it stays in memory for the tab.
+- The app is static: no server sees your keys, your idea, or your game. Only the provider you call does.
+- Gemini, Groq and Mistral have free tiers, so you can build without paying anything. Paid providers bill your own
+  account at their normal rates — the app never touches money.
+- Keys live in `localStorage`. Use the "disconnect" state (clear the field) on a shared machine.
 
 ## Status and limits
 
-- Tested end to end in the demo path (plan → design → code → validate → repair → play) with no key.
-- Real generation quality depends on the free model you pick; the free list changes often, so the app reads it live.
-- Free models can be slow or rate limited. The run can be stopped at any time.
+- The demo path (plan → design → code → validate → repair → play) is tested end to end with no key.
+- Real build quality depends on the model you pick for each role; the stronger the coder model, the better the game.
+- Free tiers can be slow or rate limited. The run can be stopped at any time.
 - Generated games are small arcade games by design (one file, under ~700 lines), not engines.
 
 ## License
@@ -128,13 +151,14 @@ MIT — see [LICENSE](LICENSE).
 
 ## بالعربي
 
-**استوديو ألعاب بالذكاء الاصطناعي.** بتكتب فكرة لعبتك ووصفها، بتحط مفتاح OpenRouter بتاعك، والمنسّق بيوزّع الشغل على
-أدوار: مصمم للقصة، مبرمج للكود، مراجع للفيزياء. النتيجة لعبة Three.js كاملة بتشتغل في المتصفح، تلعبها وتحمّلها كملف
-HTML واحد. لو اللعبة طلعت أخطاء وقت التشغيل، الأخطاء بترجع للمبرمج والمنسّق بيصلّح لحد ما تشتغل.
+**Build Your Game** — موقع، مش برنامج. بتكتب فكرة لعبتك ووصفها، بتوصّل مفاتيح الـ API بتاعتك لكل شركة بتستخدمها
+(Google Gemini، OpenAI، Claude، DeepSeek، Groq…)، والمنسّق بيوزّع الشغل على أدوار: مصمم للقصة، مبرمج للكود، مراجع
+للفيزياء. النتيجة لعبة Three.js كاملة بتشتغل في المتصفح، تلعبها وتحمّلها كملف HTML واحد. لو اللعبة طلعت أخطاء وقت
+التشغيل، الأخطاء بترجع للمبرمج والمنسّق بيصلّح لحد ما تشتغل.
 
 - الموقع ستاتيك بالكامل، مفيش سيرفر ومفيش قاعدة بيانات ومفيش تسجيل.
-- مفتاحك بيتخزن في متصفحك، وبيتبعت لـ OpenRouter بس.
-- موديلات OpenRouter المجانية شغالة من الأول للآخر، والموقع نفسه مجاني.
+- كل مفتاح بيتخزن في متصفحك، وبيتبعت للشركة صاحبة الموديل بس.
+- تقدر تخلط موديلات من شركات مختلفة في نفس المشروع.
 - فيه تجربة جاهزة بدون مفتاح من زرار «تجربة بدون مفتاح».
 
 التشغيل محليًا: `python3 -m http.server 8080` وبعدين افتح `http://localhost:8080`.

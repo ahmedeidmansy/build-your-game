@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>AI Game Studio — من فكرة إلى لعبة</title>
-<meta name="description" content="استوديو ألعاب بالذكاء الاصطناعي: تكتب فكرة لعبتك، ومنسّق ذكي يوزّع الأدوار على موديلات، والنتيجة لعبة Three.js تشتغل في المتصفح. بمفتاحك أنت (OpenRouter).">
+<title>Build Your Game — من فكرة إلى لعبة تشتغل</title>
+<meta name="description" content="Build Your Game: تكتب فكرة لعبتك، ومنسّق ذكي يوزّع الأدوار على موديلات، والنتيجة لعبة Three.js تشتغل في المتصفح وتحمّلها. بمفاتيح الـ API بتاعتك.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>%F0%9F%8E%AE</text></svg>">
 <link rel="stylesheet" href="assets/app.css">
 </head>
@@ -14,14 +14,14 @@
   <a class="brand" href="./">
     <span class="logo">🎮</span>
     <span>
-      <strong data-i18n="app.name">AI Game Studio</strong>
+      <strong data-i18n="app.name">Build Your Game</strong>
       <small data-i18n="app.tagline">من فكرة إلى لعبة تشتغل</small>
     </span>
   </a>
   <div class="top-actions">
     <button id="langBtn" class="ghost" type="button" title="AR / EN">EN</button>
     <button id="helpBtn" class="ghost" type="button" data-i18n="nav.help">كيف يعمل؟</button>
-    <a class="ghost" href="https://github.com/ahmedeidmansy/ai-game-studio" target="_blank" rel="noopener">GitHub</a>
+    <a class="ghost" href="https://github.com/ahmedeidmansy/build-your-game" target="_blank" rel="noopener">GitHub</a>
   </div>
 </header>
 
@@ -64,26 +64,19 @@
       </div>
 
       <details class="models">
-        <summary data-i18n="form.models">الموديلات والأدوار (اختياري)</summary>
+        <summary data-i18n="form.models">الأدوار: أي موديل لكل دور (اختياري)</summary>
         <div id="modelGrid" class="grid4"></div>
         <div class="row wrap">
-          <button id="refreshModels" class="ghost small" type="button" data-i18n="form.refresh">تحديث قائمة الموديلات</button>
-          <label class="check"><input type="checkbox" id="showPaid"> <span data-i18n="form.showPaid">اعرض المدفوع أيضًا</span></label>
+          <button id="refreshModels" class="ghost small" type="button" data-i18n="form.refresh">تحديث الموديلات</button>
           <label class="check"><span data-i18n="form.repairs">محاولات الإصلاح</span> <input id="maxRepairs" type="number" min="0" max="4" value="2" class="num"></label>
         </div>
-        <p class="hint" data-i18n="form.modelsHint">الأدوار: منسّق يوزّع المهام، مصمم للقصة، مبرمج للكود، مراجع للفيزياء والمراجعة. أي موديل مجاني في OpenRouter يشتغل.</p>
+        <p class="hint" data-i18n="form.modelsHint">المنسّق يوزّع المهام، مصمم للقصة، مبرمج للكود، مراجع للفيزياء. تقدر تختار موديلات من أكتر من شركة في نفس المشروع.</p>
       </details>
 
       <details class="keybox" open>
-        <summary data-i18n="form.keyTitle">مفتاح OpenRouter (بتاعك)</summary>
-        <div class="row">
-          <input id="apiKey" type="password" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false">
-          <button id="checkKey" class="ghost small" type="button" data-i18n="form.checkKey">تحقق</button>
-          <a class="small link" href="https://openrouter.ai/keys" target="_blank" rel="noopener" data-i18n="form.getKey">احصل على مفتاح</a>
-        </div>
-        <label class="check"><input type="checkbox" id="rememberKey" checked> <span data-i18n="form.remember">احفظه في هذا المتصفح فقط</span></label>
-        <p class="hint" data-i18n="form.keyHint">المفتاح بيتبعت لـ OpenRouter بس، من متصفحك مباشرة. مفيش سيرفر بيشوفه. مفتاح واحد بيفتح كل الموديلات وفيه موديلات مجانية.</p>
-        <p id="keyStatus" class="status"></p>
+        <summary data-i18n="form.keys">مفاتيح الـ API بتاعتك</summary>
+        <div id="providerList" class="providers"></div>
+        <p class="hint" data-i18n="form.keysHint">كل مفتاح بيتخزن في متصفحك، وبيتبعت للشركة صاحبة الموديل بس، من متصفحك مباشرة. مفيش سيرفر في النص. محتاج مفتاح واحد على الأقل.</p>
       </details>
 
       <div class="row actions">
@@ -141,7 +134,7 @@
 <footer class="foot">
   <span data-i18n="foot.built">مشروع مفتوح المصدر على GitHub</span>
   <span class="dot">·</span>
-  <a href="https://github.com/ahmedeidmansy/ai-game-studio" target="_blank" rel="noopener">ahmedeidmansy/ai-game-studio</a>
+  <a href="https://github.com/ahmedeidmansy/build-your-game" target="_blank" rel="noopener">ahmedeidmansy/build-your-game</a>
 </footer>
 
 <script type="module" src="js/app.js"></script>

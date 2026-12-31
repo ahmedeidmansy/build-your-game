@@ -1,112 +1,9 @@
-// engine.js — OpenRouter client, role prompts, orchestrator pipeline, runtime validation.
-// كل الاتصالات بتروح لـ OpenRouter من المتصفح مباشرة. / All calls go straight from the browser to OpenRouter.
+// engine.js — role prompts, the orchestrator pipeline, and the sandbox that runs the generated game.
+// Model calls go through js/providers.js: every provider is called directly from the browser with the user's own key.
 
-export const OR_BASE = 'https://openrouter.ai/api/v1';
-
-// Preferred free models per role. If one of these is missing from the live list we fall back
-// to the first free model that is available, so the app never points at a dead model id.
-export const PREFERRED = {
-  planner: ['z-ai/glm-5.3:free', 'z-ai/glm-latest:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'prime-intellect/intellect-4:free'],
-  designer: ['google/gemma-4-31b-it:free', 'prime-intellect/intellect-4:free', 'z-ai/glm-5.3:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
-  coder: ['z-ai/glm-5.3:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'z-ai/glm-latest:free', 'google/gemma-4-31b-it:free'],
-  reviewer: ['nvidia/nemotron-3-ultra-550b-a55b:free', 'z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free']
-};
+import { getProvider, chat as providerChat, parseRef } from './providers.js';
 
 export const ROLES = ['planner', 'designer', 'coder', 'reviewer'];
-
-export function isFree(m) {
-  const p = m && m.pricing;
-  return !!p && Number(p.prompt) === 0 && Number(p.completion) === 0;
-}
-
-export function modelLabel(m) {
-  const name = m.name || m.id;
-  const ctx = m.context_length ? Math.round(m.context_length / 1000) + 'k' : '';
-  return name + (ctx ? ' · ' + ctx : '');
-}
-
-export async function listModels() {
-  const res = await fetch(OR_BASE + '/models', { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error('Model list failed: HTTP ' + res.status);
-  const data = await res.json();
-  return (data.data || []).sort((a, b) => (b.context_length || 0) - (a.context_length || 0));
-}
-
-export function pickDefaults(models) {
-  const free = models.filter(isFree);
-  const out = {};
-  for (const role of ROLES) {
-    let id = (PREFERRED[role] || []).find(p => free.some(m => m.id === p));
-    if (!id) id = (free[0] && free[0].id) || (models[0] && models[0].id) || '';
-    out[role] = id;
-  }
-  return out;
-}
-
-export async function checkKey(key) {
-  const res = await fetch(OR_BASE + '/key', { headers: { Authorization: 'Bearer ' + key } });
-  const text = await res.text();
-  if (!res.ok) throw new Error('HTTP ' + res.status + ' — ' + text.slice(0, 200));
-  try { return JSON.parse(text).data || {}; } catch { return {}; }
-}
-
-// ---------------------------------------------------------------- chat (streaming)
-
-export async function chat({ key, model, messages, maxTokens = 6000, temperature = 0.7, signal, onProgress }) {
-  if (!key) throw new Error('Missing OpenRouter key');
-  const body = { model, messages, temperature, max_tokens: maxTokens, stream: true };
-  const res = await fetch(OR_BASE + '/chat/completions', {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + key,
-      'HTTP-Referer': location.origin,
-      'X-Title': 'AI Game Studio'
-    },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) {
-    const t = await res.text().catch(() => '');
-    throw new Error('OpenRouter ' + res.status + ' (' + model + '): ' + t.slice(0, 400));
-  }
-  const ctype = res.headers.get('content-type') || '';
-  if (!ctype.includes('event-stream')) {
-    // Provider ignored stream: true and returned plain JSON.
-    const j = await res.json();
-    const text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
-    if (!text) throw new Error('Empty response from ' + model);
-    return { text, chars: text.length };
-  }
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '', text = '', finish = null;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === '[DONE]') continue;
-      let j;
-      try { j = JSON.parse(payload); } catch { continue; }
-      if (j.error) throw new Error('Provider error: ' + (j.error.message || JSON.stringify(j.error)).slice(0, 300));
-      const ch = j.choices && j.choices[0];
-      if (!ch) continue;
-      const d = ch.delta || {};
-      if (d.content) { text += d.content; if (onProgress) onProgress(text.length); }
-      if (ch.finish_reason) finish = ch.finish_reason;
-    }
-  }
-  if (!text) throw new Error('Empty response from ' + model + (finish ? ' (' + finish + ')' : ''));
-  return { text, chars: text.length, finish };
-}
-
-// ---------------------------------------------------------------- extraction helpers
 
 export function extractJSON(text) {
   const s = text.indexOf('{');
@@ -280,28 +177,47 @@ Rules for this repair: change only what is needed to fix the listed problems and
 export async function runPipeline(opts) {
   const {
     idea, details = '', genre = 'auto', scope = 'tiny', gameLang = 'ar',
-    models, key, maxRepairs = 2, onEvent = () => {}, signal, demo = null
+    roles, keys, maxRepairs = 2, onEvent = () => {}, signal, demo = null
   } = opts;
 
   const ev = e => { try { onEvent(e); } catch {} };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-  async function ask(label, messages, model, maxTokens) {
+  function target(role) {
+    const ref = parseRef(roles[role]);
+    const provider = getProvider(ref.providerId);
+    return { provider, model: ref.model, key: keys[ref.providerId] || '' };
+  }
+  function label(role) {
+    const t = target(role);
+    if (demo) return 'demo';
+    if (!t.provider) return 'not connected';
+    return t.provider.name + ' · ' + t.model;
+  }
+
+  async function ask(role, labelKey, messages, maxTokens) {
     if (demo) {
-      const text = demo[label];
-      if (!text) throw new Error('Demo content missing: ' + label);
-      for (let i = 1; i <= 10; i++) { ev({ type: 'progress', label, chars: Math.round(text.length * i / 10) }); await sleep(120); }
+      const text = demo[labelKey];
+      if (!text) throw new Error('Demo content missing: ' + labelKey);
+      for (let i = 1; i <= 10; i++) { ev({ type: 'progress', label: labelKey, chars: Math.round(text.length * i / 10) }); await sleep(120); }
       return { text, chars: text.length };
     }
-    ev({ type: 'progress', label, chars: 0 });
-    return chat({ key, model, messages, maxTokens, signal, onProgress: chars => ev({ type: 'progress', label, chars }) });
+    const t = target(role);
+    if (!t.provider) throw new Error('No provider connected for the ' + role + ' role.');
+    if (!t.key) throw new Error('No key for ' + t.provider.name + '. Add it under API keys.');
+    if (!t.model) throw new Error('No model picked for the ' + role + ' role.');
+    ev({ type: 'progress', label: labelKey, chars: 0 });
+    return providerChat(t.provider, {
+      key: t.key, model: t.model, messages, maxTokens, signal,
+      onProgress: chars => ev({ type: 'progress', label: labelKey, chars })
+    });
   }
 
   const state = { plan: null, design: '', code: '', rounds: 0 };
 
   // 1. plan -------------------------------------------------------------
-  ev({ type: 'stage', id: 'plan', status: 'run', detail: demo ? 'demo' : models.planner });
-  const planRes = await ask('plan', messagesPlan({ idea, details, genre, scope, gameLang }), models.planner, 2200);
+  ev({ type: 'stage', id: 'plan', status: 'run', detail: label('planner') });
+  const planRes = await ask('planner', 'plan', messagesPlan({ idea, details, genre, scope, gameLang }), 2200);
   let plan;
   try { plan = extractJSON(planRes.text); }
   catch { plan = { title: idea, oneLiner: idea, coreLoop: details || idea, tasks: [], risks: [], raw: planRes.text.slice(0, 1200) }; }
@@ -310,15 +226,15 @@ export async function runPipeline(opts) {
   ev({ type: 'stage', id: 'plan', status: 'done', detail: (plan.title || idea) + ' · ' + planRes.chars + ' chars' });
 
   // 2. design -----------------------------------------------------------
-  ev({ type: 'stage', id: 'design', status: 'run', detail: demo ? 'demo' : models.designer });
-  const designRes = await ask('design', messagesDesign({ plan, idea, gameLang }), models.designer, 2600);
+  ev({ type: 'stage', id: 'design', status: 'run', detail: label('designer') });
+  const designRes = await ask('designer', 'design', messagesDesign({ plan, idea, gameLang }), 2600);
   state.design = designRes.text.trim();
   ev({ type: 'log', text: 'DESIGN\n' + state.design.slice(0, 6000) });
   ev({ type: 'stage', id: 'design', status: 'done', detail: designRes.chars + ' chars' });
 
   // 3. code -------------------------------------------------------------
-  ev({ type: 'stage', id: 'code', status: 'run', detail: demo ? 'demo' : models.coder });
-  const codeRes = await ask('code', messagesCode({ design: state.design, plan, idea, gameLang }), models.coder, 9000);
+  ev({ type: 'stage', id: 'code', status: 'run', detail: label('coder') });
+  const codeRes = await ask('coder', 'code', messagesCode({ design: state.design, plan, idea, gameLang }), 9000);
   let code = '';
   try {
     code = extractHTML(codeRes.text);
@@ -347,8 +263,8 @@ export async function runPipeline(opts) {
     const problems = validation.errors.length
       ? validation.errors.map((x, i) => (i + 1) + '. ' + x).join('\n')
       : 'The game rendered no canvas / the animation loop never ran.';
-    const fix = await ask('repair', messagesRepair({ code, problems, kind: 'runtime' }), models.coder, 9000);
-    try { code = extractHTML(fix.text); } catch { /* keep previous code */ }
+    const fix = await ask('coder', 'repair', messagesRepair({ code, problems, kind: 'runtime' }), 9000);
+    try { code = extractHTML(fix.text); } catch { /* keep the previous file */ }
     state.code = code;
     state.rounds++;
     ev({ type: 'code', html: code });
@@ -356,20 +272,22 @@ export async function runPipeline(opts) {
   }
 
   // 5. review -----------------------------------------------------------
-  ev({ type: 'stage', id: 'review', status: 'run', detail: demo ? 'demo' : models.reviewer });
+  ev({ type: 'stage', id: 'review', status: 'run', detail: label('reviewer') });
   let review = { verdict: 'ok', issues: [] };
   try {
-    const rv = await ask('review', messagesReview({ code, design: state.design }), models.reviewer, 2000);
+    const rv = await ask('reviewer', 'review', messagesReview({ code, design: state.design }), 2000);
     ev({ type: 'log', text: 'REVIEW\n' + rv.text.slice(0, 3000) });
     review = extractJSON(rv.text);
   } catch (e) {
     ev({ type: 'log', text: 'review skipped: ' + e.message });
   }
-  const issues = Array.isArray(review.issues) ? review.issues.filter(i => i && (i.severity === 'high' || i.severity === 'medium')) : [];
+  const issues = Array.isArray(review.issues)
+    ? review.issues.filter(i => i && (i.severity === 'high' || i.severity === 'medium'))
+    : [];
   if (issues.length && state.rounds < maxRepairs + 1) {
     ev({ type: 'stage', id: 'review', status: 'run', detail: issues.length + ' issues' });
     const problems = issues.map((i, n) => (n + 1) + '. [' + i.severity + '] ' + (i.where || '') + ': ' + i.problem + ' → ' + (i.fix || '')).join('\n');
-    const fix = await ask('repair', messagesRepair({ code, problems, kind: 'review' }), models.coder, 9000);
+    const fix = await ask('coder', 'repair', messagesRepair({ code, problems, kind: 'review' }), 9000);
     try {
       const fixed = extractHTML(fix.text);
       const check = await validateGame(fixed);

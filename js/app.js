@@ -1,14 +1,14 @@
 // app.js — واجهة الاستخدام / UI wiring
-import { initLang, setLang, toggleLang, t, getLang } from './i18n.js';
+import { initLang, toggleLang, t, getLang } from './i18n.js';
 import * as E from './engine.js';
+import { PROVIDERS, getProvider, listModels, rankForRole, roleRef, parseRef } from './providers.js';
 
 const $ = s => document.querySelector(s);
 const el = {
   form: $('#form'), idea: $('#idea'), details: $('#details'),
   genre: $('#genre'), scope: $('#scope'), gameLang: $('#gameLang'),
-  modelGrid: $('#modelGrid'), refreshModels: $('#refreshModels'), showPaid: $('#showPaid'),
-  maxRepairs: $('#maxRepairs'),
-  apiKey: $('#apiKey'), checkKey: $('#checkKey'), rememberKey: $('#rememberKey'), keyStatus: $('#keyStatus'),
+  modelGrid: $('#modelGrid'), refreshModels: $('#refreshModels'), maxRepairs: $('#maxRepairs'),
+  providerList: $('#providerList'),
   runBtn: $('#runBtn'), demoBtn: $('#demoBtn'), stopBtn: $('#stopBtn'),
   run: $('#run'), runTitle: $('#runTitle'), runTimer: $('#runTimer'), steps: $('#steps'),
   log: $('#log'), logToggle: $('#logToggle'),
@@ -24,12 +24,11 @@ const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'racing', 'platformer'
 const SCOPES = ['tiny', 'small', 'medium'];
 const LANGS = ['ar', 'en', 'both'];
 
-let allModels = [];
-let sel = {};
-let current = null;          // { code, title, id }
+let conns = {};        // providerId -> { key, base, models: [{id,label}], status, msg }
+let roles = {};        // role -> "providerId::modelId"
+let current = null;
 let abortCtl = null;
 let timerInt = null;
-let memKey = '';
 
 // ------------------------------------------------------------------ boot
 
@@ -39,12 +38,12 @@ fillSelect(el.scope, SCOPES, 'scope.');
 fillSelect(el.gameLang, LANGS, 'lang.');
 el.gameLang.value = 'ar';
 
-const savedKey = localStorage.getItem('aigs.key') || '';
-if (savedKey) { el.apiKey.value = savedKey; memKey = savedKey; }
-sel = JSON.parse(localStorage.getItem('aigs.models') || '{}');
+loadConnections();
+renderProviders();
+renderModelGrid();
 renderProjects();
-loadModels();
 applyLangExtras();
+autoConnectSaved();
 
 function fillSelect(node, values, prefix) {
   node.innerHTML = '';
@@ -62,104 +61,220 @@ function applyLangExtras() {
 
 el.langBtn.addEventListener('click', () => {
   toggleLang();
-  // re-render dynamic text that is not data-i18n
   const g = el.genre.value, s = el.scope.value, l = el.gameLang.value;
   fillSelect(el.genre, GENRES, 'genre.');
   fillSelect(el.scope, SCOPES, 'scope.');
   fillSelect(el.gameLang, LANGS, 'lang.');
   el.genre.value = g; el.scope.value = s; el.gameLang.value = l;
+  renderProviders();
   renderModelGrid();
   renderProjects();
   applyLangExtras();
-  el.keyStatus.textContent = '';
-  el.keyStatus.className = 'status';
 });
 
-// ------------------------------------------------------------------ models
+// ------------------------------------------------------------------ connections (BYOK, per provider)
 
-async function loadModels() {
-  el.keyStatus.textContent = t('msg.loading');
-  el.keyStatus.className = 'status';
-  try {
-    allModels = await E.listModels();
-    if (!sel.planner || !sel.coder) sel = E.pickDefaults(allModels);
-    renderModelGrid();
-    el.keyStatus.textContent = '';
-  } catch (e) {
-    el.keyStatus.textContent = t('msg.noModels');
-    el.keyStatus.className = 'status bad';
-    console.error(e);
+function loadConnections() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('aigs.conns') || '{}'); } catch {}
+  for (const p of PROVIDERS) {
+    const s = saved[p.id] || {};
+    conns[p.id] = { key: s.key || '', base: s.base || p.base, models: [], status: 'idle', msg: '' };
+  }
+  try { roles = JSON.parse(localStorage.getItem('aigs.roles') || '{}'); } catch { roles = {}; }
+}
+
+function saveConnections() {
+  const out = {};
+  for (const p of PROVIDERS) {
+    const c = conns[p.id];
+    if (c && (c.key || (p.id === 'custom' && c.base))) out[p.id] = { key: c.key, base: c.base };
+  }
+  localStorage.setItem('aigs.conns', JSON.stringify(out));
+  localStorage.setItem('aigs.roles', JSON.stringify(roles));
+}
+
+function renderProviders() {
+  el.providerList.innerHTML = '';
+  for (const p of PROVIDERS) {
+    const c = conns[p.id];
+    const row = document.createElement('div');
+    row.className = 'prov';
+
+    const head = document.createElement('div');
+    head.className = 'prov-head';
+    const name = document.createElement('b');
+    name.textContent = p.name;
+    head.appendChild(name);
+    if (p.note) {
+      const note = document.createElement('span');
+      note.className = 'note';
+      note.textContent = p.note;
+      head.appendChild(note);
+    }
+    if (p.keyUrl) {
+      const a = document.createElement('a');
+      a.className = 'small link';
+      a.href = p.keyUrl; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = t('prov.getKey');
+      head.appendChild(a);
+    }
+    row.appendChild(head);
+
+    const line = document.createElement('div');
+    line.className = 'row';
+
+    if (p.id === 'custom') {
+      const baseIn = document.createElement('input');
+      baseIn.type = 'text';
+      baseIn.placeholder = 'https://your-endpoint/v1';
+      baseIn.value = c.base || '';
+      baseIn.style.maxWidth = '260px';
+      baseIn.addEventListener('input', () => { c.base = baseIn.value.trim(); saveConnections(); });
+      line.appendChild(baseIn);
+    }
+
+    const keyIn = document.createElement('input');
+    keyIn.type = 'password';
+    keyIn.placeholder = p.hint || 'key';
+    keyIn.value = c.key || '';
+    keyIn.autocomplete = 'off';
+    keyIn.spellcheck = false;
+    keyIn.addEventListener('input', () => {
+      c.key = keyIn.value.trim();
+      c.status = 'idle'; c.msg = '';
+      saveConnections();
+      setProvStatus(row, c);
+    });
+    line.appendChild(keyIn);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ghost small';
+    btn.textContent = t('prov.connect');
+    btn.addEventListener('click', () => connectProvider(p.id, row, btn));
+    line.appendChild(btn);
+
+    const st = document.createElement('span');
+    st.className = 'prov-status';
+    line.appendChild(st);
+    row.appendChild(line);
+    el.providerList.appendChild(row);
+    setProvStatus(row, c);
   }
 }
 
+function setProvStatus(row, c) {
+  const st = row.querySelector('.prov-status');
+  if (!st) return;
+  st.className = 'prov-status ' + (c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'bad' : '');
+  if (c.status === 'ok') st.textContent = c.models.length + ' ' + t('prov.models');
+  else if (c.status === 'bad') st.textContent = c.msg;
+  else if (c.status === 'load') st.textContent = '…';
+  else st.textContent = '';
+}
+
+async function connectProvider(id, row, btn) {
+  const p = getProvider(id);
+  const c = conns[id];
+  if (!c.key) { c.status = 'bad'; c.msg = t('prov.needKey'); setProvStatus(row, c); return; }
+  c.status = 'load';
+  setProvStatus(row, c);
+  if (btn) btn.disabled = true;
+  try {
+    const models = await listModels(p, c.key);
+    if (!models.length) throw new Error(t('prov.none'));
+    c.models = models;
+    c.status = 'ok';
+    c.msg = '';
+    saveConnections();
+    autoAssign();
+  } catch (e) {
+    c.status = 'bad';
+    c.msg = String(e.message || e).slice(0, 160);
+  } finally {
+    if (btn) btn.disabled = false;
+    setProvStatus(row, c);
+    renderModelGrid();
+  }
+}
+
+function connectedProviders() {
+  return PROVIDERS.filter(p => conns[p.id] && conns[p.id].models.length);
+}
+
+function autoConnectSaved() {
+  for (const p of PROVIDERS) {
+    const c = conns[p.id];
+    if (c.key && !c.models.length && c.status !== 'bad') {
+      const row = [...el.providerList.children].find(r => r.querySelector('b') && r.querySelector('b').textContent === p.name);
+      connectProvider(p.id, row, row ? row.querySelector('button') : null);
+    }
+  }
+}
+
+function autoAssign() {
+  const all = [];
+  for (const p of connectedProviders()) for (const m of conns[p.id].models) all.push({ providerId: p.id, model: m });
+  if (!all.length) return;
+  for (const role of E.ROLES) {
+    const cur = parseRef(roles[role]);
+    const ok = cur.providerId && conns[cur.providerId] && conns[cur.providerId].models.some(m => m.id === cur.model);
+    if (!ok) {
+      const ranked = rankForRole(role, all.map(a => ({ id: a.providerId + '::' + a.model.id, label: a.model.label, providerId: a.providerId, modelId: a.model.id })));
+      const pick = ranked[0];
+      if (pick) roles[role] = roleRef(pick.providerId, pick.modelId);
+    }
+  }
+  saveConnections();
+  renderModelGrid();
+}
+
 function renderModelGrid() {
-  const free = allModels.filter(E.isFree);
-  const pool = el.showPaid && el.showPaid.checked ? allModels : (free.length ? free : allModels);
   el.modelGrid.innerHTML = '';
+  const groups = connectedProviders();
+  if (!groups.length) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = t('prov.connectFirst');
+    el.modelGrid.appendChild(p);
+    return;
+  }
   for (const role of E.ROLES) {
     const wrap = document.createElement('label');
     wrap.className = 'role';
     const b = document.createElement('b');
     b.textContent = t('role.' + role);
     const s = document.createElement('select');
-    if (!pool.some(m => m.id === sel[role]) && sel[role]) {
-      const o = document.createElement('option');
-      o.value = sel[role]; o.textContent = sel[role] + ' (?)';
-      s.appendChild(o);
+    for (const p of groups) {
+      const og = document.createElement('optgroup');
+      og.label = p.name;
+      for (const m of conns[p.id].models) {
+        const o = document.createElement('option');
+        o.value = roleRef(p.id, m.id);
+        o.textContent = m.label || m.id;
+        og.appendChild(o);
+      }
+      s.appendChild(og);
     }
-    for (const m of pool) {
-      const o = document.createElement('option');
-      o.value = m.id;
-      const p = m.pricing || {};
-      const price = E.isFree(m) ? '' : ' · $' + (Number(p.prompt) * 1e6).toFixed(2) + '/M in';
-      o.textContent = E.modelLabel(m) + price;
-      s.appendChild(o);
+    const cur = roles[role];
+    if (cur) s.value = cur;
+    if (!s.value) {
+      const first = s.querySelector('option');
+      if (first) s.value = first.value;
     }
-    s.value = sel[role] || (pool[0] && pool[0].id) || '';
-    s.addEventListener('change', () => { sel[role] = s.value; localStorage.setItem('aigs.models', JSON.stringify(sel)); });
-    sel[role] = s.value;
-    const note = document.createElement('span');
-    const m = allModels.find(x => x.id === sel[role]);
-    note.className = 'free';
-    note.textContent = m ? (E.isFree(m) ? 'Free' : 'Paid') : '';
-    wrap.append(b, s, note);
+    roles[role] = s.value;
+    s.addEventListener('change', () => { roles[role] = s.value; saveConnections(); });
+    wrap.append(b, s);
     el.modelGrid.appendChild(wrap);
   }
-  localStorage.setItem('aigs.models', JSON.stringify(sel));
+  saveConnections();
 }
 
-el.refreshModels.addEventListener('click', loadModels);
-el.showPaid.addEventListener('change', renderModelGrid);
-
-// ------------------------------------------------------------------ key
-
-el.apiKey.addEventListener('input', () => {
-  memKey = el.apiKey.value.trim();
-  if (el.rememberKey.checked) localStorage.setItem('aigs.key', memKey);
-  else localStorage.removeItem('aigs.key');
-});
-el.rememberKey.addEventListener('change', () => {
-  if (el.rememberKey.checked) localStorage.setItem('aigs.key', memKey);
-  else localStorage.removeItem('aigs.key');
-});
-
-el.checkKey.addEventListener('click', async () => {
-  const key = el.apiKey.value.trim();
-  if (!key) { el.keyStatus.textContent = t('msg.needKey'); el.keyStatus.className = 'status bad'; return; }
-  el.keyStatus.textContent = '…';
-  el.keyStatus.className = 'status';
-  try {
-    const info = await E.checkKey(key);
-    const bits = [];
-    if (info.label) bits.push(info.label);
-    if (typeof info.usage === 'number') bits.push('usage ' + info.usage.toFixed(3));
-    if (info.limit != null) bits.push('limit ' + info.limit);
-    if (info.is_free_tier) bits.push('free tier');
-    el.keyStatus.textContent = t('msg.keyOk') + (bits.length ? ' — ' + bits.join(' · ') : '');
-    el.keyStatus.className = 'status ok';
-  } catch (e) {
-    el.keyStatus.textContent = t('msg.keyBad') + ' — ' + e.message.slice(0, 140);
-    el.keyStatus.className = 'status bad';
+el.refreshModels.addEventListener('click', async () => {
+  for (const p of connectedProviders()) {
+    const row = [...el.providerList.children].find(r => r.querySelector('b') && r.querySelector('b').textContent === p.name);
+    await connectProvider(p.id, row, row ? row.querySelector('button') : null);
   }
 });
 
@@ -184,11 +299,27 @@ async function loadDemo() {
   };
 }
 
+function roleKeys() {
+  const keys = {};
+  for (const p of connectedProviders()) keys[p.id] = conns[p.id].key;
+  return keys;
+}
+
+function missingRoles() {
+  return E.ROLES.filter(r => {
+    const ref = parseRef(roles[r]);
+    return !ref.providerId || !ref.model || !conns[ref.providerId] || !conns[ref.providerId].key;
+  });
+}
+
 async function start(demoMode) {
   const idea = el.idea.value.trim();
   if (!idea) { flash(el.runTitle, t('msg.needIdea')); el.idea.focus(); return; }
-  const key = el.apiKey.value.trim();
-  if (!demoMode && !key) { flash(el.runTitle, t('msg.needKey')); el.apiKey.focus(); return; }
+  if (!demoMode) {
+    if (!connectedProviders().length) { flash(el.runTitle, t('msg.needProvider')); return; }
+    const missing = missingRoles();
+    if (missing.length) { flash(el.runTitle, t('msg.needRoles') + ' ' + missing.join(', ')); return; }
+  }
 
   resetRunUI();
   el.run.hidden = false;
@@ -218,8 +349,8 @@ async function start(demoMode) {
       genre: el.genre.value,
       scope: el.scope.value,
       gameLang: el.gameLang.value,
-      models: { planner: sel.planner, designer: sel.designer, coder: sel.coder, reviewer: sel.reviewer },
-      key,
+      roles: { planner: roles.planner, designer: roles.designer, coder: roles.coder, reviewer: roles.reviewer },
+      keys: roleKeys(),
       maxRepairs: Math.max(0, Math.min(4, Number(el.maxRepairs.value) || 0)),
       signal: abortCtl.signal,
       demo,
@@ -305,7 +436,7 @@ function flash(node, msg) {
   const prev = node.textContent;
   node.textContent = msg;
   node.className = 'card-title bad';
-  setTimeout(() => { node.textContent = prev; node.className = 'card-title'; }, 2600);
+  setTimeout(() => { node.textContent = prev; node.className = 'card-title'; }, 3000);
 }
 
 // ------------------------------------------------------------------ player
