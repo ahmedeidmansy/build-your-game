@@ -72,6 +72,26 @@ static page cannot exchange a code for a token — that needs a server holding a
 project 100% static. If you want true one-click connect later, the smallest change is a free Cloudflare Worker that
 does only the code→token exchange; the rest of the app stays as it is.
 
+### The engine, the templates and the assets
+
+A model writing a whole game from scratch every time is fragile. So the site ships a working engine and five working
+starter games, and the model rewrites a starter instead of inventing a runtime:
+
+- **`engine/gamekit.js`** — the runtime every game imports: renderer and fixed loop, keyboard + touch + gamepad input,
+  four camera rigs, hand-written physics, particle bursts and camera shake, synthesised sound (WebAudio, no files),
+  HUD and overlay screens, safe storage, math helpers. One import, no configuration.
+- **`engine/templates/`** — five complete, playable starter games on that engine: platformer, shooter, puzzle, racing,
+  strategy. The pipeline picks the closest one for the idea, hands it to the coder as the starting point, and the coder
+  keeps its structure (start screen, playing flag, update loop, win/lose, restart) while replacing the content.
+- **The asset library is procedural** — `GK.props` (box, sphere, crystal, coin, tree, rock, building, tank, ship,
+  platform, ring, cloud), `GK.textures` (canvas-generated grid, noise, checker, gradient, metal, grass) and `GK.sfx`
+  (synthesised beeps, coins, hits, explosions, engine). No external files, no licences, nothing to download, and the
+  generated game never breaks because a CDN asset moved.
+- **`engine/API.md`** is the engine reference injected into the coder's prompt, so the model uses the engine instead of
+  rebuilding a renderer.
+- **`engine/selftest.html`** runs every template for real in a sandbox and reports frames, canvas and errors. It is how
+  the engine is checked after any change: open it and read the table.
+
 ### The generated game contract
 
 Every generated game must be one HTML file that:
@@ -90,8 +110,13 @@ unchanged inside the preview frame.
 ### Why the validator matters
 
 Asking a model for a game and hoping is not enough. The app runs the file for real: it injects a small harness,
-executes it in a sandboxed iframe, collects the first runtime errors, and checks that a canvas exists and the loop is
-actually ticking. Only then is the game shown. Errors go back to the coder as text, so the repair is targeted.
+executes it in a sandboxed iframe, collects runtime errors, checks that a canvas exists and the animation loop is
+ticking, then **presses the game's own start button and keeps watching**, so a crash on "play" is caught and not just
+the idle start screen. Only then is the game shown. Errors go back to the coder as text, so the repair is targeted.
+
+For bigger builds (`scope: medium`) one extra depth pass runs after a clean build: the coder adds a mechanic, an enemy
+type or a progression step, and the result is validated the same way. A pass that breaks the game is thrown away and
+the working version is kept, so games grow part by part without ever shipping a broken one.
 
 ---
 
@@ -124,6 +149,10 @@ If you fork it, update the two GitHub links in `index.html` (header and footer).
 | `js/providers.js` | One adapter per provider: model list + streaming chat (OpenAI-compatible, Anthropic, Gemini) |
 | `js/engine.js` | Role prompts, the orchestrator pipeline, the sandbox validator |
 | `js/github.js` | Publishes a finished game to the visitor's own GitHub account |
+| `engine/gamekit.js` | The runtime engine every generated game uses |
+| `engine/templates/*` | Five working starter games, one per genre |
+| `engine/API.md` | The engine reference handed to the coder model |
+| `engine/selftest.html` | Runs every template for real and reports pass/fail |
 | `js/app.js` | UI wiring, connections, projects in `localStorage`, download, fullscreen |
 | `demo/*` | The no-key demo: a real plan, design doc and game, plus a deliberately broken build that the repair step fixes |
 
@@ -156,7 +185,9 @@ A provider's model list is read live with your key, so the dropdowns always matc
 - The demo path (plan → design → code → validate → repair → play) is tested end to end with no key.
 - Real build quality depends on the model you pick for each role; the stronger the coder model, the better the game.
 - Free tiers can be slow or rate limited. The run can be stopped at any time.
-- Generated games are small arcade games by design (one file, under ~700 lines), not engines.
+- Generated games are arcade games by design (one file, under ~700 lines on top of the engine). The engine gives
+  camera, controls, physics, effects and sound, so the model spends its budget on the game itself; the ceiling is
+  still a browser game, not a AAA title.
 
 ## License
 
