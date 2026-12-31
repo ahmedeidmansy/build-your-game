@@ -2,18 +2,19 @@
 import { initLang, toggleLang, t, getLang } from './i18n.js';
 import * as E from './engine.js';
 import { PROVIDERS, getProvider, listModels, rankForRole, roleRef, parseRef } from './providers.js';
+import { publishGame } from './github.js';
 
 const $ = s => document.querySelector(s);
 const el = {
   form: $('#form'), idea: $('#idea'), details: $('#details'),
   genre: $('#genre'), scope: $('#scope'), gameLang: $('#gameLang'),
-  modelGrid: $('#modelGrid'), refreshModels: $('#refreshModels'), maxRepairs: $('#maxRepairs'),
-  providerList: $('#providerList'),
+  providerList: $('#providerList'), readyLine: $('#readyLine'),
   runBtn: $('#runBtn'), demoBtn: $('#demoBtn'), stopBtn: $('#stopBtn'),
   run: $('#run'), runTitle: $('#runTitle'), runTimer: $('#runTimer'), steps: $('#steps'),
   log: $('#log'), logToggle: $('#logToggle'),
   player: $('#player'), gameTitle: $('#gameTitle'), gameFrame: $('#gameFrame'),
   fsBtn: $('#fsBtn'), dlBtn: $('#dlBtn'), codeBtn: $('#codeBtn'), playHint: $('#playHint'),
+  publish: $('#publish'), ghToken: $('#ghToken'), ghPublish: $('#ghPublish'), ghStatus: $('#ghStatus'),
   projectList: $('#projectList'), newBtn: $('#newBtn'),
   helpBtn: $('#helpBtn'), help: $('#help'), helpClose: $('#helpClose'),
   codeModal: $('#codeModal'), codeClose: $('#codeClose'), codeView: $('#codeView'),
@@ -23,9 +24,10 @@ const el = {
 const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'racing', 'platformer', 'puzzle'];
 const SCOPES = ['tiny', 'small', 'medium'];
 const LANGS = ['ar', 'en', 'both'];
+const MAX_REPAIRS = 2;
 
-let conns = {};        // providerId -> { key, base, models: [{id,label}], status, msg }
-let roles = {};        // role -> "providerId::modelId"
+let conns = {};        // providerId -> { key, models, status, msg }
+let roles = {};        // role -> "providerId::modelId"  (assigned automatically)
 let current = null;
 let abortCtl = null;
 let timerInt = null;
@@ -40,7 +42,6 @@ el.gameLang.value = 'ar';
 
 loadConnections();
 renderProviders();
-renderModelGrid();
 renderProjects();
 applyLangExtras();
 autoConnectSaved();
@@ -67,31 +68,24 @@ el.langBtn.addEventListener('click', () => {
   fillSelect(el.gameLang, LANGS, 'lang.');
   el.genre.value = g; el.scope.value = s; el.gameLang.value = l;
   renderProviders();
-  renderModelGrid();
   renderProjects();
   applyLangExtras();
 });
 
-// ------------------------------------------------------------------ connections (BYOK, per provider)
+// ------------------------------------------------------------------ keys: one field per provider
 
 function loadConnections() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('aigs.conns') || '{}'); } catch {}
   for (const p of PROVIDERS) {
-    const s = saved[p.id] || {};
-    conns[p.id] = { key: s.key || '', base: s.base || p.base, models: [], status: 'idle', msg: '' };
+    conns[p.id] = { key: (saved[p.id] && saved[p.id].key) || '', models: [], status: 'idle', msg: '' };
   }
-  try { roles = JSON.parse(localStorage.getItem('aigs.roles') || '{}'); } catch { roles = {}; }
 }
 
 function saveConnections() {
   const out = {};
-  for (const p of PROVIDERS) {
-    const c = conns[p.id];
-    if (c && (c.key || (p.id === 'custom' && c.base))) out[p.id] = { key: c.key, base: c.base };
-  }
-  localStorage.setItem('aigs.conns', JSON.stringify(out));
-  localStorage.setItem('aigs.roles', JSON.stringify(roles));
+  for (const p of PROVIDERS) if (conns[p.id] && conns[p.id].key) out[p.id] = { key: conns[p.id].key };
+  try { localStorage.setItem('aigs.conns', JSON.stringify(out)); } catch {}
 }
 
 function renderProviders() {
@@ -101,102 +95,88 @@ function renderProviders() {
     const row = document.createElement('div');
     row.className = 'prov';
 
-    const head = document.createElement('div');
-    head.className = 'prov-head';
     const name = document.createElement('b');
+    name.className = 'prov-name';
     name.textContent = p.name;
-    head.appendChild(name);
-    if (p.note) {
-      const note = document.createElement('span');
-      note.className = 'note';
-      note.textContent = p.note;
-      head.appendChild(note);
-    }
-    if (p.keyUrl) {
-      const a = document.createElement('a');
-      a.className = 'small link';
-      a.href = p.keyUrl; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = t('prov.getKey');
-      head.appendChild(a);
-    }
-    row.appendChild(head);
-
-    const line = document.createElement('div');
-    line.className = 'row';
-
-    if (p.id === 'custom') {
-      const baseIn = document.createElement('input');
-      baseIn.type = 'text';
-      baseIn.placeholder = 'https://your-endpoint/v1';
-      baseIn.value = c.base || '';
-      baseIn.style.maxWidth = '260px';
-      baseIn.addEventListener('input', () => { c.base = baseIn.value.trim(); saveConnections(); });
-      line.appendChild(baseIn);
-    }
+    row.appendChild(name);
 
     const keyIn = document.createElement('input');
     keyIn.type = 'password';
-    keyIn.placeholder = p.hint || 'key';
+    keyIn.placeholder = t('prov.paste');
     keyIn.value = c.key || '';
     keyIn.autocomplete = 'off';
     keyIn.spellcheck = false;
+    keyIn.dataset.provider = p.id;
     keyIn.addEventListener('input', () => {
       c.key = keyIn.value.trim();
       c.status = 'idle'; c.msg = '';
       saveConnections();
       setProvStatus(row, c);
+      updateReadyLine();
+      clearTimeout(c._t);
+      if (c.key.length >= 12) c._t = setTimeout(() => connectProvider(p.id, row), 700);
     });
-    line.appendChild(keyIn);
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'ghost small';
-    btn.textContent = t('prov.connect');
-    btn.addEventListener('click', () => connectProvider(p.id, row, btn));
-    line.appendChild(btn);
+    keyIn.addEventListener('blur', () => {
+      if (c.key.length >= 12 && c.status !== 'ok' && c.status !== 'load') connectProvider(p.id, row);
+    });
+    row.appendChild(keyIn);
 
     const st = document.createElement('span');
     st.className = 'prov-status';
-    line.appendChild(st);
-    row.appendChild(line);
+    row.appendChild(st);
+
+    if (p.keyUrl) {
+      const a = document.createElement('a');
+      a.className = 'small link prov-link';
+      a.href = p.keyUrl; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = t('prov.getKey');
+      row.appendChild(a);
+    }
+
     el.providerList.appendChild(row);
     setProvStatus(row, c);
   }
+  updateReadyLine();
 }
 
 function setProvStatus(row, c) {
   const st = row.querySelector('.prov-status');
   if (!st) return;
   st.className = 'prov-status ' + (c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'bad' : '');
-  if (c.status === 'ok') st.textContent = c.models.length + ' ' + t('prov.models');
+  if (c.status === 'ok') st.textContent = '✓ ' + c.models.length;
   else if (c.status === 'bad') st.textContent = c.msg;
   else if (c.status === 'load') st.textContent = '…';
   else st.textContent = '';
 }
 
-async function connectProvider(id, row, btn) {
+async function connectProvider(id, row) {
   const p = getProvider(id);
   const c = conns[id];
-  if (!c.key) { c.status = 'bad'; c.msg = t('prov.needKey'); setProvStatus(row, c); return; }
+  if (!c.key) return;
   c.status = 'load';
   setProvStatus(row, c);
-  if (btn) btn.disabled = true;
   try {
     const models = await listModels(p, c.key);
     if (!models.length) throw new Error(t('prov.none'));
     c.models = models;
     c.status = 'ok';
     c.msg = '';
-    saveConnections();
     autoAssign();
   } catch (e) {
     c.status = 'bad';
-    c.msg = String(e.message || e).slice(0, 160);
+    c.msg = shortError(e);
+    c.models = [];
   } finally {
-    if (btn) btn.disabled = false;
     setProvStatus(row, c);
-    renderModelGrid();
+    updateReadyLine();
   }
+}
+
+function shortError(e) {
+  const m = String((e && e.message) || e);
+  if (/401|403|invalid|unauthor/i.test(m)) return t('prov.badKey');
+  if (/Failed to fetch|NetworkError/i.test(m)) return t('prov.network');
+  return m.slice(0, 60);
 }
 
 function connectedProviders() {
@@ -206,77 +186,49 @@ function connectedProviders() {
 function autoConnectSaved() {
   for (const p of PROVIDERS) {
     const c = conns[p.id];
-    if (c.key && !c.models.length && c.status !== 'bad') {
-      const row = [...el.providerList.children].find(r => r.querySelector('b') && r.querySelector('b').textContent === p.name);
-      connectProvider(p.id, row, row ? row.querySelector('button') : null);
-    }
+    if (!c.key) continue;
+    const row = [...el.providerList.children].find(r => r.querySelector('.prov-name') && r.querySelector('.prov-name').textContent === p.name);
+    if (row) connectProvider(p.id, row);
   }
 }
 
+// Roles are chosen by the app, not the visitor: rank every connected model for each role and
+// give each role a different model when the pool is big enough.
 function autoAssign() {
-  const all = [];
-  for (const p of connectedProviders()) for (const m of conns[p.id].models) all.push({ providerId: p.id, model: m });
-  if (!all.length) return;
-  for (const role of E.ROLES) {
-    const cur = parseRef(roles[role]);
-    const ok = cur.providerId && conns[cur.providerId] && conns[cur.providerId].models.some(m => m.id === cur.model);
-    if (!ok) {
-      const ranked = rankForRole(role, all.map(a => ({ id: a.providerId + '::' + a.model.id, label: a.model.label, providerId: a.providerId, modelId: a.model.id })));
-      const pick = ranked[0];
-      if (pick) roles[role] = roleRef(pick.providerId, pick.modelId);
-    }
-  }
-  saveConnections();
-  renderModelGrid();
-}
-
-function renderModelGrid() {
-  el.modelGrid.innerHTML = '';
-  const groups = connectedProviders();
-  if (!groups.length) {
-    const p = document.createElement('p');
-    p.className = 'hint';
-    p.textContent = t('prov.connectFirst');
-    el.modelGrid.appendChild(p);
-    return;
-  }
-  for (const role of E.ROLES) {
-    const wrap = document.createElement('label');
-    wrap.className = 'role';
-    const b = document.createElement('b');
-    b.textContent = t('role.' + role);
-    const s = document.createElement('select');
-    for (const p of groups) {
-      const og = document.createElement('optgroup');
-      og.label = p.name;
-      for (const m of conns[p.id].models) {
-        const o = document.createElement('option');
-        o.value = roleRef(p.id, m.id);
-        o.textContent = m.label || m.id;
-        og.appendChild(o);
-      }
-      s.appendChild(og);
-    }
-    const cur = roles[role];
-    if (cur) s.value = cur;
-    if (!s.value) {
-      const first = s.querySelector('option');
-      if (first) s.value = first.value;
-    }
-    roles[role] = s.value;
-    s.addEventListener('change', () => { roles[role] = s.value; saveConnections(); });
-    wrap.append(b, s);
-    el.modelGrid.appendChild(wrap);
-  }
-  saveConnections();
-}
-
-el.refreshModels.addEventListener('click', async () => {
+  const pool = [];
   for (const p of connectedProviders()) {
-    const row = [...el.providerList.children].find(r => r.querySelector('b') && r.querySelector('b').textContent === p.name);
-    await connectProvider(p.id, row, row ? row.querySelector('button') : null);
+    for (const m of conns[p.id].models) {
+      pool.push({ id: p.id + '::' + m.id, label: m.label, providerId: p.id, modelId: m.id });
+    }
   }
-});
+  if (!pool.length) return;
+  const used = new Set();
+  for (const role of E.ROLES) {
+    const ranked = rankForRole(role, pool);
+    const pick = ranked.find(x => !used.has(x.id)) || ranked[0];
+    if (pick) { roles[role] = roleRef(pick.providerId, pick.modelId); used.add(pick.id); }
+  }
+  updateReadyLine();
+}
+
+function updateReadyLine() {
+  if (!el.readyLine) return;
+  const ok = connectedProviders().length && E.ROLES.every(r => {
+    const ref = parseRef(roles[r]);
+    return ref.providerId && conns[ref.providerId] && conns[ref.providerId].key;
+  });
+  if (!connectedProviders().length) {
+    el.readyLine.textContent = t('prov.connectFirst');
+    el.readyLine.className = 'hint';
+  } else if (ok) {
+    const names = [...new Set(E.ROLES.map(r => getProvider(parseRef(roles[r]).providerId)).filter(Boolean).map(p => p.name))];
+    el.readyLine.textContent = t('prov.ready') + ' — ' + names.join(' + ');
+    el.readyLine.className = 'hint ok';
+  } else {
+    el.readyLine.textContent = t('prov.wait');
+    el.readyLine.className = 'hint';
+  }
+}
 
 // ------------------------------------------------------------------ run
 
@@ -305,20 +257,16 @@ function roleKeys() {
   return keys;
 }
 
-function missingRoles() {
-  return E.ROLES.filter(r => {
-    const ref = parseRef(roles[r]);
-    return !ref.providerId || !ref.model || !conns[ref.providerId] || !conns[ref.providerId].key;
-  });
-}
-
 async function start(demoMode) {
   const idea = el.idea.value.trim();
   if (!idea) { flash(el.runTitle, t('msg.needIdea')); el.idea.focus(); return; }
   if (!demoMode) {
     if (!connectedProviders().length) { flash(el.runTitle, t('msg.needProvider')); return; }
-    const missing = missingRoles();
-    if (missing.length) { flash(el.runTitle, t('msg.needRoles') + ' ' + missing.join(', ')); return; }
+    const missing = E.ROLES.filter(r => {
+      const ref = parseRef(roles[r]);
+      return !ref.providerId || !ref.model || !conns[ref.providerId] || !conns[ref.providerId].key;
+    });
+    if (missing.length) { flash(el.runTitle, t('prov.wait')); return; }
   }
 
   resetRunUI();
@@ -328,6 +276,7 @@ async function start(demoMode) {
   el.demoBtn.disabled = true;
   el.stopBtn.hidden = false;
   el.runTitle.textContent = demoMode ? t('form.demo') : t('run.title');
+  el.runTitle.className = 'card-title';
 
   abortCtl = new AbortController();
   const started = Date.now();
@@ -351,7 +300,7 @@ async function start(demoMode) {
       gameLang: el.gameLang.value,
       roles: { planner: roles.planner, designer: roles.designer, coder: roles.coder, reviewer: roles.reviewer },
       keys: roleKeys(),
-      maxRepairs: Math.max(0, Math.min(4, Number(el.maxRepairs.value) || 0)),
+      maxRepairs: MAX_REPAIRS,
       signal: abortCtl.signal,
       demo,
       onEvent: handleEvent
@@ -439,7 +388,7 @@ function flash(node, msg) {
   setTimeout(() => { node.textContent = prev; node.className = 'card-title'; }, 3000);
 }
 
-// ------------------------------------------------------------------ player
+// ------------------------------------------------------------------ player + publish to GitHub
 
 function showGame(code, title, demoMode) {
   if (!current) current = { id: 'p' + Date.now().toString(36) };
@@ -449,9 +398,48 @@ function showGame(code, title, demoMode) {
   const token = 'p' + Math.random().toString(36).slice(2, 9);
   el.gameFrame.srcdoc = E.injectHarness(code, token);
   el.player.hidden = false;
+  el.publish.hidden = false;
+  el.ghStatus.textContent = '';
   el.player.scrollIntoView({ behavior: 'smooth', block: 'start' });
   el.playHint.textContent = demoMode ? t('msg.demoDone') : t('player.hint');
 }
+
+const savedGh = localStorage.getItem('aigs.ghtoken');
+if (savedGh) el.ghToken.value = savedGh;
+el.ghToken.addEventListener('input', () => {
+  const v = el.ghToken.value.trim();
+  if (v) localStorage.setItem('aigs.ghtoken', v); else localStorage.removeItem('aigs.ghtoken');
+});
+
+el.ghPublish.addEventListener('click', async () => {
+  const tok = el.ghToken.value.trim();
+  if (!tok) { el.ghStatus.textContent = t('pub.needToken'); el.ghStatus.className = 'hint bad'; el.ghToken.focus(); return; }
+  if (!current || !current.code) return;
+  el.ghPublish.disabled = true;
+  el.ghStatus.className = 'hint';
+  el.ghStatus.textContent = t('pub.working');
+  try {
+    const r = await publishGame({
+      token: tok,
+      title: current.title || 'My game',
+      html: current.code,
+      onStep: s => { el.ghStatus.textContent = t('pub.step.' + s); }
+    });
+    el.ghStatus.className = 'hint ok';
+    el.ghStatus.textContent = '';
+    const a = document.createElement('a');
+    a.href = r.repoUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = r.repoUrl;
+    const b = document.createElement('a');
+    b.href = r.liveUrl; b.target = '_blank'; b.rel = 'noopener'; b.textContent = r.liveUrl;
+    el.ghStatus.append(document.createTextNode(t('pub.done') + ' '), a, document.createTextNode(' · '), b,
+      document.createTextNode(r.pagesEnabled ? ' (' + t('pub.pages') + ')' : ''));
+  } catch (e) {
+    el.ghStatus.className = 'hint bad';
+    el.ghStatus.textContent = t('pub.fail') + ' ' + String(e.message || e).slice(0, 160);
+  } finally {
+    el.ghPublish.disabled = false;
+  }
+});
 
 el.fsBtn.addEventListener('click', () => {
   const box = document.querySelector('.frame-wrap');
@@ -480,7 +468,6 @@ el.codeBtn.addEventListener('click', () => {
 
 el.codeClose.addEventListener('click', () => { el.codeModal.hidden = true; });
 el.codeModal.addEventListener('click', e => { if (e.target === el.codeModal) el.codeModal.hidden = true; });
-
 el.helpBtn.addEventListener('click', () => { el.help.hidden = false; });
 el.helpClose.addEventListener('click', () => { el.help.hidden = true; });
 el.help.addEventListener('click', e => { if (e.target === el.help) el.help.hidden = true; });
