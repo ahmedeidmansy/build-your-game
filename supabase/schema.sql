@@ -21,3 +21,6 @@ create policy "own rows select" on public.byg_projects for select using (auth.ui
 create policy "own rows insert" on public.byg_projects for insert with check (auth.uid() = user_id);
 create policy "own rows update" on public.byg_projects for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "own rows delete" on public.byg_projects for delete using (auth.uid() = user_id);
+
+-- الصلاحيات: المشروع الجديد مابيديش صلاحية تلقائي للجدول الجديد
+grant select, insert, update, delete on public.byg_projects to authenticated;
