@@ -38,6 +38,8 @@ export function injectHarness(html, token) {
     'addEventListener("unhandledrejection",function(e){send("error",{message:"unhandled rejection: "+String((e&&e.reason&&e.reason.message)||(e&&e.reason)||"")})});' +
     'var ce=console.error;console.error=function(){try{send("error",{message:[].slice.call(arguments).map(String).join(" ")})}catch(e){};ce.apply(console,arguments)};' +
     'function probe(){send("probe",{frames:frames,ms:Date.now()-t0,canvas:!!document.querySelector("canvas")})}' +
+    // press the game's own start button so a crash on play is caught, not just the idle screen
+    'setTimeout(function(){try{var bs=[].slice.call(document.querySelectorAll("button")).filter(function(b){var r=b.getBoundingClientRect();return r.width>24&&r.height>14&&r.top>=0&&r.top<innerHeight});if(bs.length){bs[0].click();send("started",{label:(bs[0].textContent||"").slice(0,20)})}}catch(e){}},2200);' +
     'setTimeout(probe,3200);setTimeout(probe,6200);' +
     '})();<\/script>';
   if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, harness + '</body>');
