@@ -621,5 +621,6 @@ export function start({ camera = {}, gravity = -26, background = null, fov = 58,
   };
 }
 
+export { THREE };
 export const kit = { math, save, input, sfx, textures, props, fx, physics, world, buildWorld, hud, overlay, start, touchControls, THREE };
 export default kit;
