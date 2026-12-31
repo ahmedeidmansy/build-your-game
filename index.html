@@ -30,6 +30,10 @@
     <div id="account" class="account">
       <div id="accSignedOut">
         <p class="hint" data-i18n="acc.why">سجّل دخولك عشان مشاريعك تتحفظ على السيرفر وتفتحها من أي جهاز.</p>
+        <button id="accGh" class="ghost small ghbtn" type="button" hidden>
+          <span data-i18n="acc.gh">ادخل بحساب GitHub بتاعك</span>
+        </button>
+        <p class="hint" data-i18n="acc.ghWhy">بضغطة واحدة: بندخل بحسابك، ولعبتك بتتحفظ على مستودعاتك إنت.</p>
         <input id="accEmail" type="email" autocomplete="username" placeholder="الإيميل" data-i18n-placeholder="acc.email">
         <input id="accPass" type="password" autocomplete="current-password" placeholder="كلمة السر" data-i18n-placeholder="acc.pass">
         <div class="row wrap">
@@ -39,6 +43,7 @@
       </div>
       <div id="accSignedIn" hidden>
         <p class="hint" id="accWho"></p>
+        <p class="hint" id="accGhState"></p>
         <div class="row wrap">
           <button id="accSync" class="ghost small" type="button" data-i18n="acc.sync">مزامنة</button>
           <button id="accOut" class="ghost small" type="button" data-i18n="acc.out">خروج</button>

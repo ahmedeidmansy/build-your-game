@@ -28,7 +28,8 @@ const el = {
   accBox: $('#account'), accSignedOut: $('#accSignedOut'), accSignedIn: $('#accSignedIn'),
   accEmail: $('#accEmail'), accPass: $('#accPass'), accIn: $('#accIn'), accUp: $('#accUp'),
   accOut: $('#accOut'), accSync: $('#accSync'), accWho: $('#accWho'), accStatus: $('#accStatus'),
-  artToggle: $('#artToggle'), artHint: $('#artHint')
+  artToggle: $('#artToggle'), artHint: $('#artHint'),
+  accGh: $('#accGh'), accGhState: $('#accGhState')
 };
 
 const GENRES = ['auto', 'action3d', 'topdown', 'shooter', 'platformer', 'puzzle', 'racing', 'strategy'];
@@ -275,6 +276,12 @@ function roleKeys() {
   return keys;
 }
 
+// The GitHub token to publish with: the visitor's own, either pasted or from the one-click GitHub sign-in.
+function ghTokenValue() {
+  const typed = el.ghToken ? el.ghToken.value.trim() : '';
+  return typed || AC.githubToken() || '';
+}
+
 // Image generation needs an image-capable key (Gemini or OpenAI) and the visitor's consent.
 function artCapability() { return imageCapability(roleKeys()); }
 function artOn() { return !!(el.artToggle && el.artToggle.checked && artCapability()); }
@@ -448,7 +455,7 @@ el.ghToken.addEventListener('input', () => {
 });
 
 el.ghPublish.addEventListener('click', async () => {
-  const tok = el.ghToken.value.trim();
+  const tok = ghTokenValue();
   if (!tok) { el.ghStatus.textContent = t('pub.needToken'); el.ghStatus.className = 'hint bad'; el.ghToken.focus(); return; }
   if (!current || !current.code) return;
   el.ghPublish.disabled = true;
@@ -653,7 +660,7 @@ function renderRounds(id) {
 
 async function restoreRound(round) {
   if (!round || !round.files || !lastProject) return;
-  const token = el.ghToken.value.trim();
+  const token = ghTokenValue();
   if (!token) { el.dlStatus.textContent = t('pub.needToken'); return; }
   el.dlStatus.textContent = t('rounds.working');
   try {
@@ -693,7 +700,7 @@ async function startDesktop(baseProject = null) {
   const started = Date.now();
   timerInt = setInterval(() => { el.runTimer.textContent = Math.round((Date.now() - started) / 1000) + ' ' + t('run.seconds'); }, 500);
 
-  const token = el.ghToken.value.trim();
+  const token = ghTokenValue();
   const details = baseProject ? '' : el.details.value.trim();
   const genre = el.genre.value;
   const gameLang = el.gameLang.value;
@@ -854,7 +861,13 @@ function renderAccount() {
   const u = AC.currentUser();
   el.accSignedOut.hidden = !!u;
   el.accSignedIn.hidden = !u;
+  if (el.accGh) el.accGh.hidden = false;
   if (u) el.accWho.textContent = t('acc.signedIn') + ': ' + u.email;
+  if (el.accGhState) {
+    const gh = !!AC.githubToken();
+    el.accGhState.textContent = gh ? t('acc.ghOn') : t('acc.ghOff');
+    el.accGhState.className = 'hint' + (gh ? ' ok' : '');
+  }
 }
 
 function currentProjectPayload() {
@@ -892,6 +905,12 @@ async function cloudPull() {
   } catch (e) { setAccStatus(t('acc.err') + ' ' + (e.message || e)); }
 }
 
+if (el.accGh) el.accGh.addEventListener('click', () => {
+  if (!AC.configured()) return;
+  setAccStatus(t('acc.syncing'));
+  AC.signInWithGitHub(location.origin + location.pathname);
+});
+
 if (el.accIn) el.accIn.addEventListener('click', async () => {
   const email = (el.accEmail.value || '').trim(), pass = el.accPass.value || '';
   if (!email || !pass) { setAccStatus(t('acc.need')); return; }
@@ -927,7 +946,12 @@ if (el.accSync) el.accSync.addEventListener('click', () => cloudPull());
 
 (async function initAccount() {
   if (!AC.configured()) { renderAccount(); return; }
-  if (AC.currentSession()) await AC.refresh();
+  try {
+    const fromGitHub = await AC.captureOAuthRedirect();
+    if (fromGitHub) setAccStatus(t('acc.ghOn'));
+  } catch (e) { setAccStatus(t('acc.ghFail') + ' ' + (e.message || e)); }
+  if (!AC.currentSession()) { renderAccount(); return; }
+  await AC.refresh().catch(() => {});
   renderAccount();
   if (AC.currentUser()) cloudPull();
 })();

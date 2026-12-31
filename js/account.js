@@ -44,8 +44,10 @@ export async function refresh() {
   if (!s || !s.refresh_token) return null;
   try {
     const d = await call('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: s.refresh_token } });
-    writeSession(d);
-    return d.user;
+    // the refresh reply never carries the provider token: keep the GitHub one we already have
+    const merged = { ...d, provider_token: d.provider_token || s.provider_token, provider_refresh_token: d.provider_refresh_token || s.provider_refresh_token };
+    writeSession(merged);
+    return merged.user;
   } catch { writeSession(null); return null; }
 }
 
@@ -84,4 +86,50 @@ export async function saveProject(p) {
 
 export async function deleteProject(id) {
   await authed(`/rest/v1/${TABLE}?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', extra: { Prefer: 'return=minimal' } });
+}
+
+// ---------------------------------------------------------------- GitHub sign-in (OAuth via Supabase)
+
+// One click: GitHub authorises us, Supabase hands back a session plus the visitor's own
+// GitHub token (provider_token), which is what publishes the game to their repositories.
+export function githubAuthUrl(redirectTo, scopes = 'public_repo') {
+  const q = new URLSearchParams({ provider: 'github', redirect_to: redirectTo, scopes });
+  return base() + '/auth/v1/authorize?' + q.toString();
+}
+
+export function signInWithGitHub(redirectTo) {
+  location.href = githubAuthUrl(redirectTo || (location.origin + location.pathname));
+}
+
+// Read the #access_token=…&provider_token=… fragment Supabase sends back, store it, clean the URL.
+export async function captureOAuthRedirect() {
+  const hash = String(location.hash || '').replace(/^#/, '');
+  if (!hash || !/[?&]?access_token=/.test('?' + hash)) return null;
+  const p = new URLSearchParams(hash);
+  const access_token = p.get('access_token');
+  if (!access_token) return null;
+  const session = {
+    access_token,
+    refresh_token: p.get('refresh_token') || '',
+    expires_at: Number(p.get('expires_at')) || 0,
+    token_type: p.get('token_type') || 'bearer',
+    provider_token: p.get('provider_token') || '',
+    provider_refresh_token: p.get('provider_refresh_token') || '',
+    user: null
+  };
+  try { session.user = await call('/auth/v1/user', { token: access_token }); } catch { session.user = null; }
+  writeSession(session);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+  return session;
+}
+
+// The visitor's own GitHub token, when they signed in with GitHub.
+export function githubToken() {
+  const s = readSession();
+  return (s && s.provider_token) ? s.provider_token : '';
+}
+
+export function signOutGitHubLocal() {
+  const s = readSession();
+  if (s) writeSession({ ...s, provider_token: '', provider_refresh_token: '' });
 }

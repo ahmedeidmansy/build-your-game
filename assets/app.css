@@ -214,3 +214,4 @@ details>*+*{margin-top:10px}
 .cloudmark{font-size:11px;color:var(--dim)}
 .checkline{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 2px;cursor:pointer}
 .checkline input{width:16px;height:16px;margin:0}
+.ghbtn{width:100%;justify-content:center;display:flex;gap:8px;align-items:center}
