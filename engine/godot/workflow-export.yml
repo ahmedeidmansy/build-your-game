@@ -31,11 +31,21 @@ jobs:
 
       - name: Export the Windows build
         run: |
-          set -e
+          set -o pipefail
           mkdir -p exports
-          ./godot --headless --path . --export-release "Windows Desktop" "exports/Game.exe"
+          ./godot --headless --path . --export-release "Windows Desktop" "exports/Game.exe" 2>&1 | tee "$RUNNER_TEMP/export.log"
           ls -lh exports
           cd exports && zip -q -r ../Game-Windows.zip . && cd ..
+
+      - name: Report a failure so the site can fix it
+        if: failure()
+        run: |
+          MSG=$(tail -c 400 "$RUNNER_TEMP/export.log" 2>/dev/null | tr '\n' ' ' | tr -d '"' | cut -c1-120)
+          curl -s -X POST \
+            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -d "{\"state\":\"failure\",\"context\":\"build-your-game\",\"description\":\"$MSG\"}" || true
 
       - name: Publish it as a release you can download
         uses: softprops/action-gh-release@v2
