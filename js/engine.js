@@ -51,9 +51,16 @@ export function validateGame(html, opts = {}) {
     const errors = [];
     let last = { frames: 0, canvas: false };
     let settled = false;
+    // The probe frame stays visible on purpose: browsers throttle requestAnimationFrame in hidden
+    // frames, which would make every game look frozen. It doubles as a live "we are testing it" view.
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset-inline-end:14px;bottom:14px;width:360px;height:240px;z-index:30;' +
+      'border:1px solid #1f2b40;border-radius:12px;overflow:hidden;background:#000;box-shadow:0 10px 30px rgba(0,0,0,.55)';
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
-    iframe.style.cssText = 'position:fixed;left:-99999px;top:0;width:640px;height:400px;border:0;visibility:hidden';
+    iframe.style.cssText = 'width:100%;height:100%;border:0;display:block';
+    wrap.appendChild(iframe);
+    document.body.appendChild(wrap);
     let finishTimer = null;
 
     function finish() {
@@ -61,7 +68,7 @@ export function validateGame(html, opts = {}) {
       settled = true;
       window.removeEventListener('message', onMsg);
       if (finishTimer) clearTimeout(finishTimer);
-      try { iframe.remove(); } catch {}
+      try { wrap.remove(); } catch {}
       const ok = errors.length === 0 && last.canvas === true && last.frames >= 10;
       resolve({ ok, errors: errors.slice(0, 6), frames: last.frames, canvas: last.canvas });
     }
@@ -79,7 +86,6 @@ export function validateGame(html, opts = {}) {
     }
     window.addEventListener('message', onMsg);
     iframe.srcdoc = injectHarness(html, token);
-    document.body.appendChild(iframe);
     setTimeout(finish, probeMs);
   });
 }
