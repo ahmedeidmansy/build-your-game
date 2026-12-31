@@ -291,3 +291,23 @@ means no images: the games keep their procedural art and nothing fails.
   model is told to load them defensively (`ResourceLoader.exists`) so a missing texture never
   breaks the build.
 - Images cost the visitor's own quota with their provider, never ours.
+
+## One-click GitHub for every visitor (optional)
+
+Visitors can sign in with their own GitHub account in one click, and the game they build is
+published to their own repositories — no token to paste. This runs on the same free Supabase
+project as the accounts:
+
+1. On GitHub: **Settings → Developer settings → OAuth Apps → New OAuth App**.
+   Homepage: your site URL. Authorization callback URL:
+   `https://<project-ref>.supabase.co/auth/v1/callback`.
+2. Copy the Client ID, generate a Client secret.
+3. In Supabase: **Authentication → Sign In / Providers → GitHub**, switch it on, paste the
+   Client ID and secret, save.
+4. In Supabase: **Authentication → URL Configuration**, set the Site URL to your site and add
+   your site URL to the Redirect URLs (e.g. `https://you.github.io/build-your-game/**`).
+
+The site then requests the `public_repo` scope, so a visitor can create and push to public
+repositories on their own account. Supabase returns their GitHub token as `provider_token`
+with the session; the publish step uses it when no token is pasted. The pasted-token path
+still works for anyone who prefers it.
