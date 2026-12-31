@@ -39,7 +39,7 @@ export function injectHarness(html, token) {
     'var ce=console.error;console.error=function(){try{send("error",{message:[].slice.call(arguments).map(String).join(" ")})}catch(e){};ce.apply(console,arguments)};' +
     'function probe(){send("probe",{frames:frames,ms:Date.now()-t0,canvas:!!document.querySelector("canvas")})}' +
     // press the game's own start button so a crash on play is caught, not just the idle screen
-    'setTimeout(function(){try{var bs=[].slice.call(document.querySelectorAll("button")).filter(function(b){var r=b.getBoundingClientRect();return r.width>24&&r.height>14&&r.top>=0&&r.top<innerHeight});var pick=null;for(var i=bs.length-1;i>=0;i--){if(/ابدأ|العب|start|play|begin|ابدأ اللعب/i.test(bs[i].textContent||"")){pick=bs[i];break}}if(!pick&&bs.length)pick=bs[bs.length-1];if(pick){pick.click();send("started",{label:(pick.textContent||"").slice(0,20)})}}catch(e){}},2200);' +
+    'setTimeout(function(){try{var bs=[].slice.call(document.querySelectorAll("button")).filter(function(b){var r=b.getBoundingClientRect();return r.width>24&&r.height>14});var pick=null;for(var i=bs.length-1;i>=0;i--){if(/ابدأ|العب|start|play|begin|ابدأ اللعب/i.test(bs[i].textContent||"")){pick=bs[i];break}}if(!pick&&bs.length)pick=bs[bs.length-1];if(pick){pick.click();send("started",{label:(pick.textContent||"").slice(0,20)})}}catch(e){}},2200);' +
     'setTimeout(probe,3200);setTimeout(probe,6200);' +
     '})();<\/script>';
   if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, harness + '</body>');
