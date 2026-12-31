@@ -30,6 +30,8 @@ export function extractHTML(text) {
 // ---------------------------------------------------------------- runtime harness + validation
 
 export function injectHarness(html, token) {
+  // The harness counts animation frames, collects errors, then presses the game's own start button
+  // and keeps watching, so a crash on "play" is caught and not just the idle start screen.
   const harness =
     '<script>(function(){var T=' + JSON.stringify(token) + ';' +
     'function send(t,d){try{parent.postMessage(Object.assign({__aigs:T,t:t},d),"*")}catch(e){}}' +
@@ -38,16 +40,21 @@ export function injectHarness(html, token) {
     'addEventListener("unhandledrejection",function(e){send("error",{message:"unhandled rejection: "+String((e&&e.reason&&e.reason.message)||(e&&e.reason)||"")})});' +
     'var ce=console.error;console.error=function(){try{send("error",{message:[].slice.call(arguments).map(String).join(" ")})}catch(e){};ce.apply(console,arguments)};' +
     'function probe(){send("probe",{frames:frames,ms:Date.now()-t0,canvas:!!document.querySelector("canvas")})}' +
-    // press the game's own start button so a crash on play is caught, not just the idle screen
-    'setTimeout(function(){try{var bs=[].slice.call(document.querySelectorAll("button")).filter(function(b){var r=b.getBoundingClientRect();return r.width>24&&r.height>14});var pick=null;for(var i=bs.length-1;i>=0;i--){if(/ابدأ|العب|start|play|begin|ابدأ اللعب/i.test(bs[i].textContent||"")){pick=bs[i];break}}if(!pick&&bs.length)pick=bs[bs.length-1];if(pick){pick.click();send("started",{label:(pick.textContent||"").slice(0,20)})}}catch(e){}},2200);' +
-    'setTimeout(probe,3200);setTimeout(probe,6200);' +
+    'var tries=0,clicked=false;' +
+    'var iv=setInterval(function(){if(clicked||++tries>18){clearInterval(iv);return}' +
+    'var bs=[].slice.call(document.querySelectorAll("button")).filter(function(b){var r=b.getBoundingClientRect();return r.width>24&&r.height>14});' +
+    'if(!bs.length)return;var pick=null;for(var i=bs.length-1;i>=0;i--){if(/ابدأ|العب|start|play|begin/i.test(bs[i].textContent||"")){pick=bs[i];break}}' +
+    'if(!pick)pick=bs[bs.length-1];' +
+    'try{pick.click();clicked=true;send("started",{label:String(pick.textContent||"").slice(0,20)});clearInterval(iv)}catch(e){send("error",{message:"start click failed: "+(e&&e.message)})}' +
+    '},450);' +
+    'setTimeout(probe,3200);setTimeout(probe,7600);' +
     '})();<\/script>';
   if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, harness + '</body>');
   return html + harness;
 }
 
 export function validateGame(html, opts = {}) {
-  const probeMs = opts.probeMs || 7200;
+  const probeMs = opts.probeMs || 8400;
   return new Promise(resolve => {
     const token = 'v' + Math.random().toString(36).slice(2, 10);
     const errors = [];
